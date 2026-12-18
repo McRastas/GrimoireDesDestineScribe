@@ -1,10 +1,12 @@
-"""Transcription d'un fichier audio en texte daté."""
+"""Lecture des fichiers audio et transcription en texte daté."""
 
 import logging
 import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
+
+import numpy as np
 
 from .config import Settings
 from .models import TimedText
@@ -14,17 +16,30 @@ if TYPE_CHECKING:  # import réservé au vérificateur de types : faster-whisper
 
 logger = logging.getLogger(__name__)
 
+# Whisper travaille en 16 kHz mono : tous les tableaux audio du projet sont à ce format
+SAMPLE_RATE = 16_000
+
+
+def load_audio(path: Path) -> np.ndarray:
+    """Décode un fichier (Ogg, m4a, mp3…) en tableau float32 mono à 16 kHz."""
+    from faster_whisper import decode_audio
+
+    return decode_audio(str(path), sampling_rate=SAMPLE_RATE)
+
 
 class Transcriber(Protocol):
-    """Tout objet qui a cette méthode convient : le vrai Whisper ou un faux dans les tests."""
+    """Tout objet qui a cette méthode convient : le vrai Whisper ou un faux dans les tests.
 
-    def transcribe(self, path: Path) -> list[TimedText]: ...
+    Les temps renvoyés sont en secondes depuis le début du tableau audio.
+    """
+
+    def transcribe(self, audio: np.ndarray) -> list[TimedText]: ...
 
 
 class WhisperTranscriber:
     """Transcription locale avec faster-whisper, sur processeur.
 
-    Le modèle (plusieurs centaines de Mo) n'est chargé qu'au premier fichier :
+    Le modèle (plusieurs centaines de Mo) n'est chargé qu'au premier appel :
     si aucune session n'attend, le programme se termine en une seconde.
     """
 
@@ -75,17 +90,17 @@ class WhisperTranscriber:
             logger.info("Modèle chargé en %.0f s", time.monotonic() - started)
         return self._model
 
-    def transcribe(self, path: Path) -> list[TimedText]:
+    def transcribe(self, audio: np.ndarray) -> list[TimedText]:
         model = self._load_model()
         segments, _info = model.transcribe(
-            str(path),
+            audio,
             language=self._language,
             initial_prompt=self._initial_prompt,
             beam_size=5,
             # Retire les blancs : plus rapide et limite les phrases inventées sur du silence
             vad_filter=True,
-            # Chaque fichier est une prise de parole courte et indépendante : ne pas
-            # réutiliser le texte précédent évite les boucles de répétition
+            # Ne pas réutiliser le texte précédent comme contexte : évite les boucles
+            # de répétition, fréquentes sur de la parole découpée
             condition_on_previous_text=False,
         )
         # « segments » est un générateur : la transcription a lieu pendant cette boucle

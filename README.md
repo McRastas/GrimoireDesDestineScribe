@@ -20,6 +20,9 @@ Bot compagnon de [GrimoireDesDestineBOT](https://github.com/McRastas/GrimoireDes
 ```
 
 - **Savoir qui parle est gratuit** : Discord envoie un flux audio séparé pour chaque personne.
+- **Transcription par lots** : Whisper traite toujours des fenêtres de 30 secondes, donc une
+  prise de parole de 1 seconde coûte autant que 30. Les prises de parole d'un même joueur sont
+  collées bout à bout (lots de 5 minutes au plus), puis chaque phrase est remise à sa vraie heure.
 - **Pourquoi deux langages ?** Discord chiffre l'audio de bout en bout (protocole DAVE) depuis
   mars 2026. En Node.js, `@discordjs/voice` sait déjà le déchiffrer à la réception ; en Python,
   la prise en charge n'existe encore que dans des corrections non publiées. L'enregistreur reste
