@@ -1,6 +1,7 @@
 """Lecture des fichiers audio et transcription en texte daté."""
 
 import logging
+import os
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -116,8 +117,14 @@ class WhisperTranscriber:
                     cpu_threads=self._threads,
                 )
             except Exception as exc:
+                hint = ""
+                if os.environ.get("HF_HUB_OFFLINE") == "1":
+                    hint = (
+                        " (passage hors ligne : un modèle jamais téléchargé doit l'être d'abord,"
+                        " voir le README, « Télécharger le modèle »)"
+                    )
                 raise ModelLoadError(
-                    f"Impossible de charger le modèle Whisper {self._model_name!r} : {exc}"
+                    f"Impossible de charger le modèle Whisper {self._model_name!r} : {exc}{hint}"
                 ) from exc
             logger.info("Modèle chargé en %.0f s", time.monotonic() - started)
         return self._model

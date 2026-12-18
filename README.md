@@ -73,6 +73,22 @@ docker compose up -d --build recorder       # l'enregistreur, à laisser tourner
 docker compose build transcriber            # construit l'image du transcripteur
 ```
 
+#### Télécharger le modèle
+
+Le passage de nuit fonctionne hors ligne (aucune dépendance au réseau ni à Hugging Face) :
+le modèle choisi dans `SCRIBE_WHISPER_MODEL` doit donc être téléchargé une fois à l'avance,
+et à nouveau à chaque changement de modèle :
+
+```bash
+docker compose run --rm --entrypoint python transcriber -c "
+from faster_whisper import WhisperModel
+WhisperModel('large-v3-turbo', device='cpu', compute_type='int8'); print('Modèle prêt')"
+```
+
+Aucun compte ni jeton Hugging Face n'est nécessaire : les modèles utilisés sont publics.
+L'avertissement « unauthenticated requests » qui s'affiche au téléchargement est sans
+conséquence.
+
 Passage de nuit, par exemple à 1 h du matin pour des parties qui finissent vers minuit
 (`crontab -e`) :
 

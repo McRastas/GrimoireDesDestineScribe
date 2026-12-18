@@ -67,4 +67,6 @@ for container in $pause_containers; do
     fi
 done
 
-docker compose run --rm transcriber "$@"
+# Hors ligne : les modèles sont déjà sur le disque. Aucune dépendance à Hugging Face ni au
+# réseau pendant la nuit (le banc d'essai et les téléchargements manuels restent en ligne).
+docker compose run --rm -e HF_HUB_OFFLINE=1 transcriber "$@"
