@@ -20,6 +20,21 @@ logger = logging.getLogger(__name__)
 SAMPLE_RATE = 16_000
 
 
+# Phrase d'amorce toujours envoyée à Whisper. Le modèle imite le style de son « prompt
+# initial » : une phrase bien ponctuée l'incite à ponctuer. Sans elle, large-v3-turbo
+# écrit souvent tout en minuscules et sans points (constaté sur la Pi).
+BASE_PROMPT = (
+    "Bonjour à tous ! Ce soir, on reprend la partie de jeu de rôle là où on s'était arrêtés."
+)
+
+
+def build_initial_prompt(glossary: Sequence[str]) -> str:
+    """Phrase d'amorce, suivie du glossaire pour l'orthographe des noms propres."""
+    if not glossary:
+        return BASE_PROMPT
+    return f"{BASE_PROMPT} Noms utilisés : {', '.join(glossary)}."
+
+
 def load_audio(path: Path) -> np.ndarray:
     """Décode un fichier (Ogg, m4a, mp3…) en tableau float32 mono à 16 kHz."""
     from faster_whisper import decode_audio
@@ -58,8 +73,8 @@ class WhisperTranscriber:
         self._threads = threads
         self._beam_size = beam_size
         self._language = language
-        # Le « prompt initial » oriente Whisper vers l'orthographe des noms propres du jeu
-        self._initial_prompt = f"Glossaire : {', '.join(glossary)}." if glossary else None
+        # Le « prompt initial » oriente Whisper vers la ponctuation et l'orthographe des noms
+        self._initial_prompt = build_initial_prompt(glossary)
         self._model: WhisperModel | None = None
 
     @classmethod
