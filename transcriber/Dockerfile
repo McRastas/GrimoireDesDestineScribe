@@ -20,4 +20,7 @@ RUN useradd --uid 1000 --create-home scribe \
     && chown scribe:scribe /models
 USER scribe
 
-ENTRYPOINT ["python", "-m", "scribe_transcriber"]
+# Priorité basse : la transcription n'utilise le processeur que quand rien d'autre n'en a
+# besoin (Foundry, Jellyfin, et surtout l'enregistrement d'une partie en cours).
+# Une transcription longue peut ainsi déborder sur la journée sans rien ralentir.
+ENTRYPOINT ["nice", "-n", "10", "python", "-m", "scribe_transcriber"]

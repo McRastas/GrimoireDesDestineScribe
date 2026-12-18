@@ -73,16 +73,25 @@ docker compose up -d --build recorder       # l'enregistreur, à laisser tourner
 docker compose build transcriber            # construit l'image du transcripteur
 ```
 
-Passage de nuit, par exemple à 2 h du matin (`crontab -e`) :
+Passage de nuit, par exemple à 1 h du matin pour des parties qui finissent vers minuit
+(`crontab -e`) :
 
 ```cron
-0 2 * * * /chemin/vers/GrimoireDesDestineScribe/scripts/passage-de-nuit.sh >> /chemin/vers/GrimoireDesDestineScribe/data/transcriber.log 2>&1
+0 1 * * * /chemin/vers/GrimoireDesDestineScribe/scripts/passage-de-nuit.sh >> /chemin/vers/GrimoireDesDestineScribe/data/transcriber.log 2>&1
 ```
 
 Le script `scripts/passage-de-nuit.sh` ne fait rien s'il n'y a aucune session à transcrire.
 Sinon, il arrête les conteneurs listés dans `SCRIBE_PAUSE_CONTAINERS` pour libérer la mémoire
 (par exemple `minecraft`), transcrit et publie, puis les relance, même si la transcription a
 échoué. Il accepte les mêmes options que le transcripteur, par exemple `--dry-run`.
+
+La durée n'est pas un problème si la chronique est lue le lendemain : un passage peut
+durer plus de 10 heures. Deux protections le permettent :
+
+- un verrou empêche un second passage de démarrer tant que le premier tourne ;
+- le transcripteur tourne en priorité basse : il n'utilise le processeur que quand rien
+  d'autre n'en a besoin, et ne ralentit ni Foundry, ni Jellyfin, ni l'enregistrement
+  d'une nouvelle partie.
 
 ## Utilisation
 
@@ -171,6 +180,10 @@ docker compose run --rm --entrypoint python transcriber -m scribe_transcriber.vo
   --reference /data/texte.txt \
   /data/benchmark-large-v3-turbo.txt /data/benchmark-fr-distil-dec4.txt /data/benchmark-small.txt
 ```
+
+Mesuré sur le texte lu : `large-v3-turbo` seul 10,9 %, vote des trois modèles ci-dessus
+11,4 %. Le vote ne vaut donc rien ici : les modèles butent sur les mêmes mots, et `small`
+fait perdre des votes. Il n'aide que si les modèles se trompent à des endroits différents.
 
 Modèles affinés pour le français (format faster-whisper dans un sous-dossier
 `ctranslate2`), à télécharger une fois puis à désigner par leur chemin :

@@ -6,6 +6,9 @@
 #   3. transcrit et publie ;
 #   4. relance ces conteneurs, même si la transcription a échoué.
 #
+# Un seul passage à la fois : réglé pour la qualité, un passage peut durer plus de 10 heures,
+# et le cron suivant (ou un lancement à la main) ne doit pas en démarrer un second.
+#
 # Les arguments sont transmis au transcripteur (par exemple --dry-run).
 set -euo pipefail
 
@@ -23,6 +26,14 @@ env_value() {
 data_dir=$(env_value SCRIBE_DATA_PATH)
 data_dir=${data_dir:-./data}
 pause_containers=$(env_value SCRIBE_PAUSE_CONTAINERS)
+
+# Verrou tenu jusqu'à la fin du script (descripteur 9), libéré automatiquement par le
+# système même si le script est tué : jamais de verrou orphelin à supprimer à la main
+exec 9>"$data_dir/.passage-de-nuit.lock"
+if ! flock --nonblock 9; then
+    log "Un passage est déjà en cours : rien à faire."
+    exit 0
+fi
 
 pending=0
 for session in "$data_dir"/sessions/*/; do
