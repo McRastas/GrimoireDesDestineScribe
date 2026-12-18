@@ -17,7 +17,12 @@ export const commandDefinitions = [
   new SlashCommandBuilder()
     .setName('ecoute-debut')
     .setDescription('Le Scribe rejoint ton salon vocal et retranscrit la partie')
-    .setContexts(InteractionContextType.Guild),
+    .setContexts(InteractionContextType.Guild)
+    .addBooleanOption((option) =>
+      option
+        .setName('conserver')
+        .setDescription("Garder l'enregistrement audio après la transcription (sinon il est supprimé)"),
+    ),
   new SlashCommandBuilder()
     .setName('ecoute-fin')
     .setDescription("Arrête l'écoute ; la transcription sera publiée après le passage de nuit")
@@ -134,7 +139,9 @@ export function createCommandHandler(config) {
       return replyError(interaction, `Je n'ai pas la permission de rejoindre ${channelMention(voiceChannel.id)}.`);
     }
 
+    const keepAudio = interaction.options.getBoolean('conserver') ?? false;
     const session = new RecordingSession({
+      keepAudio,
       channel: voiceChannel,
       textChannelId: interaction.channelId,
       startedBy: interaction.user.id,
@@ -160,7 +167,9 @@ export function createCommandHandler(config) {
       content: [
         `🎙️ **Le Scribe écoute ${channelMention(voiceChannel.id)}**, à la demande de **${interaction.member.displayName}**`,
         'Ce qui est dit dans ce salon est enregistré pour être retranscrit dans une chronique écrite.',
-        'Les fichiers audio sont supprimés après la transcription.',
+        keepAudio
+          ? `💾 L'enregistrement audio de cette partie sera **conservé** après la transcription, à la demande de ${interaction.member.displayName}.`
+          : 'Les fichiers audio sont supprimés après la transcription.',
         `Arrêt : \`/ecoute-fin\` par ${interaction.member.displayName}, son départ du salon, ou ${config.inactivityMs / 60_000} minutes de silence.`,
       ].join('\n'),
       allowedMentions: { parse: [] },
@@ -202,7 +211,8 @@ export function createCommandHandler(config) {
     const content = session
       ? [
           `🎙️ J'écoute ${channelMention(session.currentChannelId)} depuis ${formatDuration(Date.now() - session.startedAt.getTime())}, à la demande de **${session.startedByName}**.`,
-          `${session.participantCount} participant(s) · ${session.segmentCount} prises de parole enregistrées.`,
+          `${session.participantCount} participant(s) · ${session.segmentCount} prises de parole enregistrées` +
+            (session.keepAudio ? ' · audio conservé après la transcription.' : '.'),
         ].join('\n')
       : "🔇 Je n'écoute aucun salon en ce moment.";
     await interaction.reply({ content, flags: MessageFlags.Ephemeral });

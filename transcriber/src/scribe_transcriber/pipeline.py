@@ -14,6 +14,7 @@ from .models import AudioSegment, SessionInfo, TimedText
 from .publish import Publisher
 from .render import render_markdown, render_summary, transcript_filename
 from .storage import (
+    archive_session,
     find_pending_sessions,
     list_segments,
     load_session,
@@ -188,9 +189,26 @@ def process_session(
         filename=transcript_filename(session, settings.timezone),
     )
     mark_published(session)
-    if not settings.keep_audio:
-        purge_audio(session)
+    _dispose_audio(session, settings)
     return SessionResult(session.session_id, transcript, published=True)
+
+
+def _dispose_audio(session: SessionInfo, settings: Settings) -> None:
+    """Après publication : conserver l'audio dans enregistrements/ si c'était demandé au
+    lancement de l'écoute, le laisser en place (SCRIBE_KEEP_AUDIO), ou le supprimer."""
+    if session.keep_audio:
+        try:
+            archived = archive_session(session, settings.data_dir, move_audio=True)
+        except Exception:
+            # L'enregistrement devait être gardé : en cas de problème, on ne supprime rien
+            logger.exception(
+                "Impossible de conserver l'enregistrement de %s : audio laissé en place",
+                session.session_id,
+            )
+            return
+        logger.info("Enregistrement conservé dans %s", archived)
+    elif not settings.keep_audio:
+        purge_audio(session)
 
 
 def process_pending(

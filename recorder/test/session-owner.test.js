@@ -57,3 +57,8 @@ test('se couper le micro ne compte pas comme un départ', async () => {
 
   assert.equal(session.isStopping, false);
 });
+
+test('le choix de conserver l\'audio est porté par la session', async () => {
+  const { session } = await makeSession();
+  assert.equal(session.keepAudio, false); // par défaut : supprimé après transcription
+});

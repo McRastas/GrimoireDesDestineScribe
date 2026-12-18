@@ -30,7 +30,15 @@ from .loudness import LevelingLoader
 from .metrics import normalize_words, word_error_rate
 from .models import AudioSegment
 from .pipeline import transcribe_segments
-from .storage import PUBLISHED_MARKER, list_segments, load_session, sessions_root
+from .storage import (
+    PUBLISHED_MARKER,
+    archives_root,
+    find_session_dir,
+    has_audio,
+    list_segments,
+    load_session,
+    sessions_root,
+)
 from .transcribe import SAMPLE_RATE, WhisperTranscriber, load_audio
 from .vote import vote
 
@@ -53,26 +61,34 @@ def check_source(
         return f"Texte de référence introuvable : {reference}"
     if audio is not None:
         return None if audio.is_file() else f"Fichier audio introuvable : {audio}"
-    root = sessions_root(settings.data_dir)
-    if session and (root / session / "session.json").is_file():
-        if any((root / session).glob("audio/*/*.ogg")):
+    directory = find_session_dir(settings.data_dir, session) if session else None
+    if directory is not None:
+        if has_audio(directory):
             return None
         hint = (
             " : elle a été publiée, et son audio supprimé (SCRIBE_KEEP_AUDIO=false)"
-            if (root / session / PUBLISHED_MARKER).exists()
+            if (directory / PUBLISHED_MARKER).exists()
             else ""
         )
         return f"La session {session} ne contient aucun fichier audio{hint}."
-    available = sorted(p.name for p in root.glob("*") if (p / "session.json").is_file())
-    listing = "\n".join(f"  {name}" for name in available) or "  (aucune)"
-    return f"Session introuvable : {session}\nSessions disponibles :\n{listing}"
+    listing = []
+    for label, root in (
+        ("sessions", sessions_root(settings.data_dir)),
+        ("enregistrements", archives_root(settings.data_dir)),
+    ):
+        names = sorted(p.name for p in root.glob("*") if (p / "session.json").is_file())
+        listing += [f"  {name}  ({label})" for name in names]
+    return f"Session introuvable : {session}\nSessions disponibles :\n" + (
+        "\n".join(listing) or "  (aucune)"
+    )
 
 
 def segments_for(settings: Settings, session: str | None, audio: Path | None) -> list[AudioSegment]:
     if audio is not None:
         return [AudioSegment("lecture", audio, datetime.now(UTC))]
-    assert session is not None
-    return list_segments(load_session(sessions_root(settings.data_dir) / session))
+    directory = find_session_dir(settings.data_dir, session) if session else None
+    assert directory is not None  # vérifié par check_source
+    return list_segments(load_session(directory))
 
 
 def run_one_model(model: str, segments: list[AudioSegment], settings: Settings) -> BenchmarkResult:

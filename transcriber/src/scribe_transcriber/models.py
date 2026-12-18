@@ -23,6 +23,9 @@ class SessionInfo:
     ended_at: datetime
     end_reason: str
     participants: dict[str, str]
+    # Demandé au lancement de l'écoute (/ecoute-debut conserver:True) : après publication,
+    # l'audio va dans enregistrements/ au lieu d'être supprimé
+    keep_audio: bool = False
 
     @property
     def duration(self) -> timedelta:

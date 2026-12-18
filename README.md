@@ -114,6 +114,7 @@ durer plus de 10 heures. Deux protections le permettent :
 | Commande | Effet |
 |---|---|
 | `/ecoute-debut` | Le Scribe rejoint ton salon vocal et l'annonce publiquement : tu deviens responsable de l'écoute |
+| `/ecoute-debut conserver:True` | Pareil, mais l'audio est conservé dans `data/enregistrements/` après la transcription (annoncé publiquement) |
 | `/ecoute-fin` | Arrête l'écoute et sauvegarde la session (réservé à celui qui l'a lancée) |
 | `/ecoute-statut` | Durée, lanceur, participants et nombre de prises de parole (visible par toi seul) |
 
@@ -240,6 +241,28 @@ Pour mesurer l'effet d'un réglage : relire le même texte et relancer le banc d
 (section précédente), avec et sans le réglage. Par exemple, sans mise à niveau du volume :
 `docker compose run --rm -e SCRIBE_NORMALIZE_VOLUME=false --entrypoint python transcriber -m scribe_transcriber.benchmark …`
 
+## Conserver des enregistrements
+
+Pour refaire des essais sur de vraies parties (nouveaux modèles, nouveaux réglages), des
+sessions peuvent être conservées dans `data/enregistrements/`. Rien de ce dossier n'est
+jamais traité ni supprimé automatiquement, et le banc d'essai y cherche aussi les sessions.
+
+- **Au lancement** : `/ecoute-debut conserver:True`. L'annonce publique le précise. Après
+  publication de la chronique, l'audio est déplacé dans `enregistrements/` au lieu d'être
+  supprimé. En cas de problème lors du déplacement (disque plein…), l'audio est laissé en
+  place, jamais supprimé.
+- **Après coup**, pour une session encore dans `sessions/` avec son audio (copie,
+  l'original continue son traitement normal) :
+
+```bash
+docker compose run --rm --entrypoint python transcriber -m scribe_transcriber.archive <session>
+docker compose run --rm --entrypoint python transcriber -m scribe_transcriber.archive --list
+```
+
+Place occupée : environ 50 à 100 Mo par partie de 3 heures, selon le débit du salon et le
+temps de parole. Pour libérer de la place, supprimer le dossier de la session dans
+`data/enregistrements/`.
+
 ## Confidentialité
 
 Enregistrer des voix est un traitement de données personnelles (règlement général sur la
@@ -247,7 +270,9 @@ protection des données) :
 
 - prévenir les joueurs avant la première session et obtenir leur accord ;
 - le Scribe annonce publiquement chaque début d'écoute ;
-- l'audio est supprimé dès que la chronique est publiée (`SCRIBE_KEEP_AUDIO=false`) ;
+- l'audio est supprimé dès que la chronique est publiée (`SCRIBE_KEEP_AUDIO=false`), sauf
+  pour les parties lancées avec `conserver:True`, ce que l'annonce publique précise ;
+  conserver une partie demande l'accord des joueurs présents ;
 - le dossier `data/` n'est jamais versionné (voir `.gitignore`).
 
 ## Contrat de données
@@ -258,11 +283,12 @@ Toute modification se fait des deux côtés, en augmentant `schema_version`.
 ```
 data/                                      ou SCRIBE_DATA_PATH
 ├── glossaire.txt                          optionnel
-└── sessions/<AAAA-MM-JJ_HH-MM-SS>_<idSalon>/
-    ├── audio/<idUtilisateur>/<débutEnMs>.ogg   une prise de parole (Opus dans Ogg)
-    ├── session.json                            écrit à la fin par l'enregistreur
-    ├── transcript.md                           écrit par le transcripteur
-    └── .published                              chronique publiée
+├── sessions/<AAAA-MM-JJ_HH-MM-SS>_<idSalon>/
+│   ├── audio/<idUtilisateur>/<débutEnMs>.ogg   une prise de parole (Opus dans Ogg)
+│   ├── session.json                            écrit à la fin par l'enregistreur
+│   ├── transcript.md                           écrit par le transcripteur
+│   └── .published                              chronique publiée
+└── enregistrements/<même nom>/                  sessions conservées (même contenu, sans .published)
 ```
 
 `session.json` (version 1) :
@@ -278,10 +304,15 @@ data/                                      ou SCRIBE_DATA_PATH
   "started_by": "…",
   "started_at": "2026-12-18T19:00:00.000Z",
   "ended_at": "2026-12-18T22:12:00.000Z",
-  "end_reason": "command | inactivity | disconnected | shutdown",
-  "participants": { "idUtilisateur": "Pseudo sur le serveur" }
+  "end_reason": "command | inactivity | disconnected | owner-left | shutdown",
+  "participants": { "idUtilisateur": "Pseudo sur le serveur" },
+  "keep_audio": false
 }
 ```
+
+`keep_audio` est facultatif (absent des sessions plus anciennes, il vaut alors `false`) :
+c'est pourquoi son ajout n'a pas changé `schema_version`. `end_reason` vaut `owner-left`
+quand le joueur qui a lancé l'écoute a quitté le salon.
 
 Une session sans `session.json` est en cours d'enregistrement : le transcripteur l'ignore.
 

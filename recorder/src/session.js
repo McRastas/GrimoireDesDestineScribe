@@ -48,6 +48,7 @@ const INACTIVITY_CHECK_MS = 60_000;
  * @property {string} textChannelId  salon où la commande a été lancée
  * @property {string} startedBy  joueur qui a lancé l'écoute : lui seul peut l'arrêter
  * @property {string} startedByName  son pseudo sur le serveur, pour les messages
+ * @property {boolean} [keepAudio]  conserver l'audio après la transcription (enregistrements/)
  * @property {import('./config.js').Config} config
  * @property {(session: RecordingSession, summary: SessionSummary) => Promise<void> | void} onEnd
  */
@@ -68,11 +69,12 @@ export class RecordingSession {
   #ownerWatch;
 
   /** @param {RecordingSessionOptions} options */
-  constructor({ channel, textChannelId, startedBy, startedByName, config, onEnd }) {
+  constructor({ channel, textChannelId, startedBy, startedByName, keepAudio = false, config, onEnd }) {
     this.channel = channel;
     this.textChannelId = textChannelId;
     this.startedBy = startedBy;
     this.startedByName = startedByName;
+    this.keepAudio = keepAudio;
     this.config = config;
     this.#ownerWatch = new OwnerWatch({
       graceMs: config.ownerGraceMs,
@@ -201,6 +203,7 @@ export class RecordingSession {
           ended_at: endedAt.toISOString(),
           end_reason: reason,
           participants: Object.fromEntries(this.#participants),
+          keep_audio: this.keepAudio,
         });
         summary.saved = true;
       }
