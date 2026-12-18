@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -7,8 +8,9 @@ import pytest
 
 from scribe_transcriber.config import Settings
 from scribe_transcriber.models import TimedText
-from scribe_transcriber.pipeline import process_pending, process_session
+from scribe_transcriber.pipeline import process_pending, process_session, transcribe_segments
 from scribe_transcriber.publish import PublishError, WebhookPublisher
+from scribe_transcriber.storage import list_segments, load_session
 
 
 class FakeTranscriber:
@@ -108,6 +110,25 @@ def test_failed_session_stays_pending(
     assert failures == 1
     assert not (directory / ".published").exists()
     assert (directory / "audio").exists()  # rien n'est perdu
+
+
+def test_progress_is_logged_every_30_seconds_and_at_the_end(
+    settings: Settings, make_session: Callable[..., Path], caplog: pytest.LogCaptureFixture
+) -> None:
+    directory = make_session(segments={"111": [0, 10, 20, 30, 40]})
+    segments = list_segments(load_session(directory))
+    ticks = iter([0, 10, 35, 40, 50, 80])  # départ, puis une valeur après chaque segment
+
+    with caplog.at_level(logging.INFO, logger="scribe_transcriber.pipeline"):
+        transcribe_segments(segments, FakeTranscriber(), clock=lambda: next(ticks))
+
+    progress = [
+        r.getMessage() for r in caplog.records if "prises de parole transcrites" in r.message
+    ]
+    assert progress == [
+        "… 2 / 5 prises de parole transcrites (35 s écoulées)",
+        "… 5 / 5 prises de parole transcrites (1 min 20 s écoulées)",
+    ]
 
 
 def test_webhook_payload(tmp_path: Path) -> None:

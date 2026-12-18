@@ -1,6 +1,7 @@
 """Transcription d'un fichier audio en texte daté."""
 
 import logging
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -64,12 +65,14 @@ class WhisperTranscriber:
                 self._compute_type,
                 self._threads,
             )
+            started = time.monotonic()
             self._model = WhisperModel(
                 self._model_name,
                 device="cpu",
                 compute_type=self._compute_type,
                 cpu_threads=self._threads,
             )
+            logger.info("Modèle chargé en %.0f s", time.monotonic() - started)
         return self._model
 
     def transcribe(self, path: Path) -> list[TimedText]:

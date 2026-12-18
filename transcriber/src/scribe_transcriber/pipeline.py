@@ -1,6 +1,8 @@
 """Enchaînement complet pour une session : audio → texte → Markdown → Discord."""
 
 import logging
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,7 +25,9 @@ from .transcribe import Transcriber
 
 logger = logging.getLogger(__name__)
 
-_PROGRESS_EVERY = 50
+# Une ligne de progression au plus toutes les 30 secondes, et toujours à la fin :
+# assez pour savoir que ça avance, sans noyer les journaux d'une session de 3 heures
+_PROGRESS_INTERVAL_S = 30.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,11 +37,23 @@ class SessionResult:
     published: bool
 
 
+def _format_elapsed(seconds: float) -> str:
+    minutes, secs = divmod(int(seconds), 60)
+    return f"{minutes} min {secs:02d} s" if minutes else f"{secs} s"
+
+
 def transcribe_segments(
-    segments: list[AudioSegment], transcriber: Transcriber
+    segments: list[AudioSegment],
+    transcriber: Transcriber,
+    *,
+    clock: Callable[[], float] = time.monotonic,
 ) -> list[tuple[AudioSegment, list[TimedText]]]:
-    """Transcrit chaque segment. Un fichier illisible est ignoré sans perdre toute la session."""
+    """Transcrit chaque segment. Un fichier illisible est ignoré sans perdre toute la session.
+
+    ``clock`` est injectable pour tester l'affichage de la progression sans attendre.
+    """
     results: list[tuple[AudioSegment, list[TimedText]]] = []
+    started = last_report = clock()
     for index, segment in enumerate(segments, start=1):
         try:
             pieces = transcriber.transcribe(segment.path)
@@ -50,8 +66,16 @@ def transcribe_segments(
             if (text := clean_text(piece.text))
         ]
         results.append((segment, cleaned))
-        if index % _PROGRESS_EVERY == 0:
-            logger.info("… %d / %d prises de parole transcrites", index, len(segments))
+
+        now = clock()
+        if index == len(segments) or now - last_report >= _PROGRESS_INTERVAL_S:
+            logger.info(
+                "… %d / %d prises de parole transcrites (%s écoulées)",
+                index,
+                len(segments),
+                _format_elapsed(now - started),
+            )
+            last_report = now
     return results
 
 
