@@ -8,9 +8,9 @@ from scribe_transcriber.config import ConfigError, Settings
 
 def test_defaults(tmp_path: Path) -> None:
     settings = Settings.from_env({"SCRIBE_DATA_DIR": str(tmp_path)})
-    assert settings.whisper_model == "medium"
+    assert settings.whisper_model == "large-v3-turbo"
     assert settings.whisper_threads == 4
-    assert settings.whisper_beam_size == 5
+    assert settings.whisper_beam_size == 1
     assert settings.webhook_url is None
     assert settings.keep_audio is False
     assert settings.merge_gap == timedelta(seconds=4)

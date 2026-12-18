@@ -76,8 +76,13 @@ docker compose build transcriber            # construit l'image du transcripteur
 Passage de nuit, par exemple à 2 h du matin (`crontab -e`) :
 
 ```cron
-0 2 * * * cd /chemin/vers/GrimoireDesDestineScribe && docker compose run --rm transcriber >> data/transcriber.log 2>&1
+0 2 * * * /chemin/vers/GrimoireDesDestineScribe/scripts/passage-de-nuit.sh >> /chemin/vers/GrimoireDesDestineScribe/data/transcriber.log 2>&1
 ```
+
+Le script `scripts/passage-de-nuit.sh` ne fait rien s'il n'y a aucune session à transcrire.
+Sinon, il arrête les conteneurs listés dans `SCRIBE_PAUSE_CONTAINERS` pour libérer la mémoire
+(par exemple `minecraft`), transcrit et publie, puis les relance, même si la transcription a
+échoué. Il accepte les mêmes options que le transcripteur, par exemple `--dry-run`.
 
 ## Utilisation
 
@@ -109,23 +114,25 @@ retentée au passage suivant ; rien n'est supprimé tant que la publication n'a 
 
 ## Choix du modèle Whisper (Raspberry Pi 5)
 
-| `SCRIBE_WHISPER_MODEL` | Mémoire mesurée | Qualité en français |
-|---|---|---|
-| `small` | environ 1 Go (estimation) | correcte |
-| `medium` (par défaut) | **2,5 Go** (mesuré sur Pi 5) | bonne |
+Mesuré avec le banc d'essai ci-dessous : un texte de 175 mots lu dans Discord (55 s), sur
+une Raspberry Pi 5 à 4 Go, faisceau de 1.
 
-Mesures sur une Raspberry Pi 5 à **4 Go** de mémoire, avec Foundry, Jellyfin, Komga et
-Minecraft à côté :
+| `SCRIBE_WHISPER_MODEL` | Erreurs par mot | Calcul / durée audio | Mémoire maximale |
+|---|---|---|---|
+| **`large-v3-turbo`** (par défaut) | **10,9 %** | 1,29× | 1,7 Go |
+| `fr-distil-dec4` (affiné pour le français) | 17,1 % | 1,34× | 1,6 Go |
+| `small` | 24,0 % | **0,70×** | **0,8 Go** |
+| `medium` (faisceau de 5) | non mesuré | environ 3× | 2,5 Go |
 
-- `medium` n'y tient qu'en arrêtant Minecraft ; avec Minecraft, la Pi a manqué de mémoire
-  et redémarré en pleine transcription.
-- Avec `medium` et un faisceau de 5, il faut environ 3 minutes de calcul pour 1 minute
-  de parole.
-- `SCRIBE_WHISPER_BEAM_SIZE=1` accélère nettement l'écriture du texte, qui est la partie
-  la plus lente sur processeur.
+- `large-v3-turbo` est le meilleur compromis. Une partie de 3 heures demande environ 2 à
+  3 heures de calcul : il tient dans la nuit.
+- Avec 4 Go de mémoire, il ne tient pas à côté de Minecraft : renseigner
+  `SCRIBE_PAUSE_CONTAINERS=minecraft` pour que le passage de nuit l'arrête le temps de la
+  transcription. Sans cela, la Pi manque de mémoire et redémarre en pleine transcription.
+- `small` est la solution de repli si la mémoire manque.
+- Le faisceau (`SCRIBE_WHISPER_BEAM_SIZE`) pèse beaucoup sur la vitesse : l'écriture du
+  texte est la partie la plus lente sur processeur.
 
-Pour une Pi à 4 Go, commencer par `small` avec un faisceau de 1, et ne passer à `medium`
-que si la qualité ne suffit pas. Chronométrer avec `--dry-run -v` sur une vraie session.
 Un refroidissement actif est indispensable pour garder les performances de la Pi.
 
 ### Comparer les modèles sur un texte lu

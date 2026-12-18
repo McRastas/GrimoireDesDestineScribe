@@ -43,10 +43,10 @@ class Settings:
         return cls(
             data_dir=data_dir,
             webhook_url=env.get("SCRIBE_WEBHOOK_URL", "").strip() or None,
-            whisper_model=env.get("SCRIBE_WHISPER_MODEL", "medium"),
+            whisper_model=env.get("SCRIBE_WHISPER_MODEL", "large-v3-turbo"),
             whisper_compute_type=env.get("SCRIBE_WHISPER_COMPUTE_TYPE", "int8"),
             whisper_threads=_positive_int(env, "SCRIBE_WHISPER_THREADS", 4),
-            whisper_beam_size=_positive_int(env, "SCRIBE_WHISPER_BEAM_SIZE", 5),
+            whisper_beam_size=_positive_int(env, "SCRIBE_WHISPER_BEAM_SIZE", 1),
             language=env.get("SCRIBE_LANGUAGE", "fr"),
             glossary=load_glossary(glossary_file),
             merge_gap=timedelta(seconds=_positive_float(env, "SCRIBE_MERGE_GAP_SECONDS", 4.0)),
