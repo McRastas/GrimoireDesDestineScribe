@@ -13,6 +13,7 @@ def test_defaults(tmp_path: Path) -> None:
     assert settings.whisper_beam_size == 1
     assert settings.webhook_url is None
     assert settings.keep_audio is False
+    assert settings.normalize_volume is True
     assert settings.merge_gap == timedelta(seconds=4)
     assert settings.glossary == ()
 

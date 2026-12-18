@@ -32,6 +32,7 @@ class Settings:
     merge_gap: timedelta
     timezone: ZoneInfo
     keep_audio: bool
+    normalize_volume: bool
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":
@@ -52,6 +53,7 @@ class Settings:
             merge_gap=timedelta(seconds=_positive_float(env, "SCRIBE_MERGE_GAP_SECONDS", 4.0)),
             timezone=_timezone(env.get("TZ", "Europe/Paris")),
             keep_audio=_boolean(env, "SCRIBE_KEEP_AUDIO", default=False),
+            normalize_volume=_boolean(env, "SCRIBE_NORMALIZE_VOLUME", default=True),
         )
 
 

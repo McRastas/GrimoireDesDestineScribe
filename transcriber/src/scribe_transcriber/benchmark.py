@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .config import ConfigError, Settings
+from .loudness import LevelingLoader
 from .models import AudioSegment
 from .pipeline import transcribe_segments
 from .storage import PUBLISHED_MARKER, list_segments, load_session, sessions_root
@@ -102,8 +103,10 @@ def segments_for(settings: Settings, session: str | None, audio: Path | None) ->
 def run_one_model(model: str, segments: list[AudioSegment], settings: Settings) -> BenchmarkResult:
     """Exécuté dans le processus enfant : transcrit tout, mesure, renvoie le texte."""
     transcriber = WhisperTranscriber.from_settings(replace(settings, whisper_model=model))
+    # Mêmes conditions que la transcription de nuit, y compris la mise à niveau du volume
+    loader = LevelingLoader(load_audio) if settings.normalize_volume else load_audio
     started = time.monotonic()
-    transcribed = transcribe_segments(segments, transcriber)
+    transcribed = transcribe_segments(segments, transcriber, audio_loader=loader)
     seconds = time.monotonic() - started
     # Ordre chronologique : prises de parole, puis phrases à l'intérieur de chacune
     ordered = sorted(transcribed, key=lambda item: item[0].started_at)

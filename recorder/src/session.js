@@ -17,6 +17,7 @@ import {
 } from '@discordjs/voice';
 
 import { OggOpusWriter } from './ogg-opus-writer.js';
+import { forwardWithPauses } from './pauses.js';
 import {
   buildSessionId,
   prepareSegmentPath,
@@ -218,12 +219,10 @@ export class RecordingSession {
       end: { behavior: EndBehaviorType.AfterSilence, duration: this.config.segmentSilenceMs },
     });
     // On recopie les paquets Opus tels quels dans un conteneur Ogg : pas de décodage,
-    // donc pas de bibliothèque Opus native à installer.
+    // donc pas de bibliothèque Opus native à installer. Les pauses entre les phrases,
+    // que Discord n'envoie pas, sont réinsérées (voir pauses.js).
     const oggStream = new OggOpusWriter({ channelCount: 2 });
-    opusStream.on('data', (packet) => oggStream.write(packet));
-    // La bibliothèque détruit le flux juste après sa fin : on termine l'Ogg sur « close »
-    // (émis dans tous les cas) pour ne jamais perdre les derniers paquets.
-    opusStream.once('close', () => oggStream.end());
+    forwardWithPauses(opusStream, oggStream, { maxPauseMs: this.config.segmentSilenceMs });
 
     const write = this.#persistSegment(userId, oggStream, startedAtMs);
     this.#pendingWrites.add(write);

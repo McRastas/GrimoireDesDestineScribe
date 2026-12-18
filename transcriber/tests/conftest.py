@@ -68,4 +68,5 @@ def settings(tmp_path: Path) -> Settings:
         merge_gap=timedelta(seconds=4),
         timezone=ZoneInfo("Europe/Paris"),
         keep_audio=False,
+        normalize_volume=False,  # les faux sons des tests ont des valeurs exactes à préserver
     )

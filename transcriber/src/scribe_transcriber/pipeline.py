@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .batching import AudioLoader, build_batches
 from .config import Settings
+from .loudness import TARGET_DBFS, LevelingLoader
 from .merge import build_utterances, merge_consecutive
 from .models import AudioSegment, SessionInfo, TimedText
 from .publish import Publisher
@@ -128,6 +129,18 @@ def _log_progress(done: int, total: int, elapsed: float) -> None:
     )
 
 
+def _log_levels(session: SessionInfo, levels: dict[str, float]) -> None:
+    """Volume d'origine de chaque joueur : un micro bien plus faible que les autres se
+    repère ici (au-delà de 10 dB d'écart, la mise à niveau atteint ses limites)."""
+    if not levels:
+        return
+    described = ", ".join(
+        f"{session.speaker_name(speaker)} {level:.0f} dB"
+        for speaker, level in sorted(levels.items(), key=lambda item: item[1], reverse=True)
+    )
+    logger.info("Volume d'origine par joueur (ramené à %.0f dB) : %s", TARGET_DBFS, described)
+
+
 def build_transcript(
     session: SessionInfo,
     settings: Settings,
@@ -136,7 +149,10 @@ def build_transcript(
 ) -> Path:
     segments = list_segments(session)
     logger.info("Session %s : %d prises de parole à transcrire", session.session_id, len(segments))
-    transcribed = transcribe_segments(segments, transcriber, audio_loader=audio_loader)
+    leveler = LevelingLoader(audio_loader) if settings.normalize_volume else None
+    transcribed = transcribe_segments(segments, transcriber, audio_loader=leveler or audio_loader)
+    if leveler is not None:
+        _log_levels(session, leveler.levels_by_speaker())
     utterances = merge_consecutive(build_utterances(session, transcribed), settings.merge_gap)
     return write_transcript(session, render_markdown(session, utterances, settings.timezone))
 

@@ -164,6 +164,33 @@ snapshot_download('bofenghuang/whisper-large-v3-french-distil-dec4',
 # puis, pour l'utiliser : SCRIBE_WHISPER_MODEL=/models/fr-distil-dec4/ctranslate2
 ```
 
+## Bien entendre les joueurs
+
+Ce que fait le Scribe :
+
+- **Pauses rétablies** : Discord n'envoie rien quand quelqu'un se tait. Sans correction, les
+  silences entre les phrases disparaîtraient et la parole serait collée bout à bout.
+  L'enregistreur réinsère ces pauses d'après l'heure d'arrivée des paquets.
+- **Volume mis à niveau** : avant la transcription, chaque prise de parole est ramenée à
+  -20 dB (gain d'au plus 20 dB, jamais de saturation). Le journal du transcripteur indique
+  le volume d'origine de chaque joueur : un micro bien plus faible que les autres s'y repère.
+  Désactivable avec `SCRIBE_NORMALIZE_VOLUME=false`.
+
+Ce qui se règle dans Discord, et compte autant :
+
+- **Débit binaire du salon vocal** : Modifier le salon, puis Débit binaire, au maximum
+  (96 kbit/s sans boost du serveur, 64 par défaut). Le Scribe reçoit le son à ce débit.
+- **Un casque pour chaque joueur** : sans casque, le micro capte la voix des autres sortant
+  des haut-parleurs, et le Scribe l'attribue à ce joueur.
+- **Appuyer pour parler** : allonger le délai de relâchement (Paramètres utilisateur, Voix
+  et vidéo) à environ 250 ms, sinon la fin des mots est coupée.
+- **Détection de la voix** : si la sensibilité automatique coupe le début des phrases,
+  régler le seuil à la main, un peu plus bas.
+
+Pour mesurer l'effet d'un réglage : relire le même texte et relancer le banc d'essai
+(section précédente), avec et sans le réglage. Par exemple, sans mise à niveau du volume :
+`docker compose run --rm -e SCRIBE_NORMALIZE_VOLUME=false --entrypoint python transcriber -m scribe_transcriber.benchmark …`
+
 ## Confidentialité
 
 Enregistrer des voix est un traitement de données personnelles (règlement général sur la

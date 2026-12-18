@@ -62,6 +62,32 @@ def test_full_session(settings: Settings, make_session: Callable[..., Path]) -> 
     assert not (directory / "audio").exists()  # audio supprimé après publication
 
 
+def test_volume_leveling_is_applied_and_logged(
+    settings: Settings, make_session: Callable[..., Path], caplog: pytest.LogCaptureFixture
+) -> None:
+    seen_levels: list[float] = []
+
+    class LevelSpy(FakeTranscriber):
+        def transcribe(self, audio: np.ndarray) -> list[TimedText]:
+            seen_levels.append(float(np.max(np.abs(audio))))
+            return []
+
+    def quiet_loader(path: Path) -> np.ndarray:
+        return fake_loader(path) * 0.05  # micro très faible : environ -26 à -32 dB
+
+    with caplog.at_level(logging.INFO, logger="scribe_transcriber.pipeline"):
+        process_session(
+            make_session(),
+            settings=replace(settings, normalize_volume=True),
+            transcriber=LevelSpy(),
+            publisher=None,
+            audio_loader=quiet_loader,
+        )
+
+    assert all(level > 0.05 for level in seen_levels)  # Whisper a reçu un son remonté
+    assert any("Volume d'origine par joueur" in r.message for r in caplog.records)
+
+
 def test_consecutive_lines_of_one_player_are_merged(
     settings: Settings, make_session: Callable[..., Path]
 ) -> None:
