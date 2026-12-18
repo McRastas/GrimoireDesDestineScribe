@@ -1,0 +1,69 @@
+"""Ligne de commande : ``python -m scribe_transcriber [--session ID] [--dry-run]``.
+
+Codes de sortie : 0 tout va bien, 1 au moins une session en échec, 2 configuration invalide.
+"""
+
+import argparse
+import logging
+from collections.abc import Sequence
+
+from .config import ConfigError, Settings
+from .pipeline import process_pending, process_session
+from .publish import Publisher, WebhookPublisher
+from .storage import sessions_root
+from .transcribe import WhisperTranscriber
+
+logger = logging.getLogger("scribe_transcriber")
+
+
+def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="scribe-transcriber",
+        description="Transcrit les sessions terminées et publie les chroniques sur Discord.",
+    )
+    parser.add_argument("--session", help="ne traiter que cette session (nom du dossier)")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="écrire transcript.md sans publier (le passage suivant le publiera)",
+    )
+    parser.add_argument("-v", "--verbose", action="store_true", help="journaux détaillés")
+    return parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s %(levelname)-7s %(name)s : %(message)s",
+    )
+
+    try:
+        settings = Settings.from_env()
+    except ConfigError as exc:
+        logger.error("Configuration invalide : %s", exc)
+        return 2
+
+    publisher: Publisher | None = None
+    if not args.dry_run:
+        if settings.webhook_url is None:
+            logger.error("SCRIBE_WEBHOOK_URL est vide : renseigne-la, ou utilise --dry-run.")
+            return 2
+        publisher = WebhookPublisher(settings.webhook_url)
+
+    transcriber = WhisperTranscriber.from_settings(settings)
+
+    if args.session:
+        directory = sessions_root(settings.data_dir) / args.session
+        if not directory.is_dir():
+            logger.error("Session introuvable : %s", directory)
+            return 2
+        process_session(directory, settings=settings, transcriber=transcriber, publisher=publisher)
+        return 0
+
+    failures = process_pending(settings, transcriber=transcriber, publisher=publisher)
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

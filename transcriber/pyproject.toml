@@ -1,0 +1,54 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "scribe-transcriber"
+version = "0.1.0"
+description = "Transcrit les sessions enregistrées par Le Scribe et publie la chronique sur Discord"
+requires-python = ">=3.12"
+license = "GPL-3.0-or-later"
+dependencies = [
+    "faster-whisper>=1.2,<2",
+    # PyAV 19 a retiré un argument encore utilisé par faster-whisper 1.2.1
+    # (TypeError: unexpected keyword argument 'metadata_errors'). À relever quand
+    # une version de faster-whisper corrigera ce point.
+    "av>=16,<19",
+    "httpx>=0.28,<1",
+    # Fuseaux horaires : l'image python-slim n'embarque pas la base système
+    "tzdata>=2024.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9",
+    "ruff>=0.15",
+]
+
+[project.scripts]
+scribe-transcriber = "scribe_transcriber.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/scribe_transcriber"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",  # style de base (PEP 8)
+    "F",       # erreurs probables (imports inutilisés, noms non définis…)
+    "I",       # ordre des imports
+    "N",       # conventions de nommage
+    "UP",      # syntaxe Python moderne
+    "B",       # pièges courants (bugbear)
+    "SIM",     # simplifications
+    "PTH",     # pathlib plutôt que os.path
+    "RUF",     # règles propres à Ruff
+]

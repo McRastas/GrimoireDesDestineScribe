@@ -1,0 +1,93 @@
+"""Transcription d'un fichier audio en texte daté."""
+
+import logging
+from collections.abc import Sequence
+from pathlib import Path
+from typing import TYPE_CHECKING, Protocol
+
+from .config import Settings
+from .models import TimedText
+
+if TYPE_CHECKING:  # import réservé au vérificateur de types : faster-whisper est lourd
+    from faster_whisper import WhisperModel
+
+logger = logging.getLogger(__name__)
+
+
+class Transcriber(Protocol):
+    """Tout objet qui a cette méthode convient : le vrai Whisper ou un faux dans les tests."""
+
+    def transcribe(self, path: Path) -> list[TimedText]: ...
+
+
+class WhisperTranscriber:
+    """Transcription locale avec faster-whisper, sur processeur.
+
+    Le modèle (plusieurs centaines de Mo) n'est chargé qu'au premier fichier :
+    si aucune session n'attend, le programme se termine en une seconde.
+    """
+
+    def __init__(
+        self,
+        *,
+        model_name: str,
+        compute_type: str,
+        threads: int,
+        language: str,
+        glossary: Sequence[str] = (),
+    ) -> None:
+        self._model_name = model_name
+        self._compute_type = compute_type
+        self._threads = threads
+        self._language = language
+        # Le « prompt initial » oriente Whisper vers l'orthographe des noms propres du jeu
+        self._initial_prompt = f"Glossaire : {', '.join(glossary)}." if glossary else None
+        self._model: WhisperModel | None = None
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> "WhisperTranscriber":
+        return cls(
+            model_name=settings.whisper_model,
+            compute_type=settings.whisper_compute_type,
+            threads=settings.whisper_threads,
+            language=settings.language,
+            glossary=settings.glossary,
+        )
+
+    def _load_model(self) -> "WhisperModel":
+        if self._model is None:
+            from faster_whisper import WhisperModel
+
+            logger.info(
+                "Chargement du modèle Whisper %s (%s, %d cœurs)…",
+                self._model_name,
+                self._compute_type,
+                self._threads,
+            )
+            self._model = WhisperModel(
+                self._model_name,
+                device="cpu",
+                compute_type=self._compute_type,
+                cpu_threads=self._threads,
+            )
+        return self._model
+
+    def transcribe(self, path: Path) -> list[TimedText]:
+        model = self._load_model()
+        segments, _info = model.transcribe(
+            str(path),
+            language=self._language,
+            initial_prompt=self._initial_prompt,
+            beam_size=5,
+            # Retire les blancs : plus rapide et limite les phrases inventées sur du silence
+            vad_filter=True,
+            # Chaque fichier est une prise de parole courte et indépendante : ne pas
+            # réutiliser le texte précédent évite les boucles de répétition
+            condition_on_previous_text=False,
+        )
+        # « segments » est un générateur : la transcription a lieu pendant cette boucle
+        return [
+            TimedText(start=segment.start, end=segment.end, text=segment.text.strip())
+            for segment in segments
+            if segment.text.strip()
+        ]

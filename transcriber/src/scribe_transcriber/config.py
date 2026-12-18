@@ -1,0 +1,106 @@
+"""Configuration lue depuis les variables d'environnement.
+
+Tout est validé au démarrage : une erreur de configuration doit faire échouer
+le lancement tout de suite, pas au milieu d'une nuit de transcription.
+"""
+
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+_TRUE_VALUES = frozenset({"1", "true", "yes", "oui", "on"})
+_FALSE_VALUES = frozenset({"0", "false", "no", "non", "off", ""})
+
+
+class ConfigError(ValueError):
+    """Variable d'environnement absente ou invalide."""
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    data_dir: Path
+    webhook_url: str | None
+    whisper_model: str
+    whisper_compute_type: str
+    whisper_threads: int
+    language: str
+    glossary: tuple[str, ...]
+    merge_gap: timedelta
+    timezone: ZoneInfo
+    keep_audio: bool
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":
+        """Construit la configuration. ``env`` permet de passer un dictionnaire dans les tests."""
+        env = os.environ if env is None else env
+        data_dir = Path(env.get("SCRIBE_DATA_DIR", "/data"))
+        glossary_file = Path(env.get("SCRIBE_GLOSSARY_FILE", str(data_dir / "glossaire.txt")))
+
+        return cls(
+            data_dir=data_dir,
+            webhook_url=env.get("SCRIBE_WEBHOOK_URL", "").strip() or None,
+            whisper_model=env.get("SCRIBE_WHISPER_MODEL", "medium"),
+            whisper_compute_type=env.get("SCRIBE_WHISPER_COMPUTE_TYPE", "int8"),
+            whisper_threads=_positive_int(env, "SCRIBE_WHISPER_THREADS", 4),
+            language=env.get("SCRIBE_LANGUAGE", "fr"),
+            glossary=load_glossary(glossary_file),
+            merge_gap=timedelta(seconds=_positive_float(env, "SCRIBE_MERGE_GAP_SECONDS", 4.0)),
+            timezone=_timezone(env.get("TZ", "Europe/Paris")),
+            keep_audio=_boolean(env, "SCRIBE_KEEP_AUDIO", default=False),
+        )
+
+
+def load_glossary(path: Path) -> tuple[str, ...]:
+    """Un terme par ligne ; les lignes vides et celles qui commencent par # sont ignorées."""
+    if not path.is_file():
+        return ()
+    lines = (line.strip() for line in path.read_text(encoding="utf-8").splitlines())
+    return tuple(line for line in lines if line and not line.startswith("#"))
+
+
+def _positive_int(env: Mapping[str, str], name: str, default: int) -> int:
+    raw = env.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ConfigError(f"{name} doit être un entier (reçu : {raw!r})") from None
+    if value <= 0:
+        raise ConfigError(f"{name} doit être strictement positif (reçu : {value})")
+    return value
+
+
+def _positive_float(env: Mapping[str, str], name: str, default: float) -> float:
+    raw = env.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ConfigError(f"{name} doit être un nombre (reçu : {raw!r})") from None
+    if value <= 0:
+        raise ConfigError(f"{name} doit être strictement positif (reçu : {value})")
+    return value
+
+
+def _boolean(env: Mapping[str, str], name: str, *, default: bool) -> bool:
+    raw = env.get(name)
+    if raw is None:
+        return default
+    normalized = raw.strip().lower()
+    if normalized in _TRUE_VALUES:
+        return True
+    if normalized in _FALSE_VALUES:
+        return False
+    raise ConfigError(f"{name} doit valoir true ou false (reçu : {raw!r})")
+
+
+def _timezone(name: str) -> ZoneInfo:
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ConfigError(f"Fuseau horaire inconnu : {name!r}") from None
