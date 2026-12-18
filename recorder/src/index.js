@@ -3,7 +3,7 @@
  */
 
 import { generateDependencyReport } from '@discordjs/voice';
-import { Client, Events, GatewayIntentBits } from 'discord.js';
+import { Client, DiscordAPIError, Events, GatewayIntentBits, RESTJSONErrorCodes } from 'discord.js';
 
 import { commandDefinitions, createCommandHandler, replyError } from './commands.js';
 import { loadConfig } from './config.js';
@@ -21,15 +21,41 @@ client.once(Events.ClientReady, async (readyClient) => {
   console.log(`Le Scribe est connecté en tant que ${readyClient.user.tag}`);
   console.log(generateDependencyReport());
 
+  try {
+    await registerCommands(readyClient);
+  } catch (error) {
+    // Sans commandes, le bot est inutile : on s'arrête avec un message clair
+    console.error(explainRegistrationError(error));
+    await readyClient.destroy();
+    process.exit(1);
+  }
+});
+
+/** @param {import('discord.js').Client<true>} readyClient */
+async function registerCommands(readyClient) {
   const body = commandDefinitions.map((command) => command.toJSON());
   if (config.guildId) {
     await readyClient.application.commands.set(body, config.guildId);
     console.log(`Commandes enregistrées sur le serveur ${config.guildId}`);
   } else {
     await readyClient.application.commands.set(body);
-    console.log('Commandes globales enregistrées (propagation jusqu\'à une heure)');
+    console.log("Commandes globales enregistrées (propagation jusqu'à une heure)");
   }
-});
+}
+
+/** @param {unknown} error */
+function explainRegistrationError(error) {
+  if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.MissingAccess) {
+    return [
+      `❌ Impossible d'enregistrer les commandes sur le serveur ${config.guildId} (Missing Access).`,
+      '   Causes possibles :',
+      "   - le bot n'a pas encore été invité sur ce serveur ;",
+      "   - il a été invité sans la portée « applications.commands » : réinvite-le avec bot + applications.commands ;",
+      '   - DISCORD_GUILD_ID ne correspond pas au bon serveur.',
+    ].join('\n');
+  }
+  return `❌ Impossible d'enregistrer les commandes : ${error instanceof Error ? error.message : String(error)}`;
+}
 
 client.on(Events.InteractionCreate, (interaction) => {
   if (!interaction.isChatInputCommand()) return;
