@@ -176,16 +176,17 @@ Ce que fait le Scribe :
   le volume d'origine de chaque joueur : un micro bien plus faible que les autres s'y repère.
   Désactivable avec `SCRIBE_NORMALIZE_VOLUME=false`.
 
-Ce qui se règle dans Discord, et compte autant :
+Ce qui se règle côté joueurs et dans Discord, par ordre d'importance :
 
-- **Débit binaire du salon vocal** : Modifier le salon, puis Débit binaire, au maximum
-  (96 kbit/s sans boost du serveur, 64 par défaut). Le Scribe reçoit le son à ce débit.
-- **Un casque pour chaque joueur** : sans casque, le micro capte la voix des autres sortant
-  des haut-parleurs, et le Scribe l'attribue à ce joueur.
-- **Appuyer pour parler** : allonger le délai de relâchement (Paramètres utilisateur, Voix
-  et vidéo) à environ 250 ms, sinon la fin des mots est coupée.
-- **Détection de la voix** : si la sensibilité automatique coupe le début des phrases,
-  régler le seuil à la main, un peu plus bas.
+1. **Un casque pour chaque joueur**, micro proche de la bouche : sans casque, le micro capte
+   la voix des autres sortant des haut-parleurs, et le Scribe l'attribue à ce joueur.
+2. **Appuyer pour parler** : allonger le délai de relâchement (Paramètres utilisateur, Voix
+   et vidéo) à environ 250 ms, sinon la fin des mots est coupée.
+3. **Détection de la voix** : si la sensibilité automatique coupe le début des phrases,
+   régler le seuil à la main, un peu plus bas.
+4. **Débit binaire du salon vocal** (Modifier le salon, puis Débit binaire) : le maximum
+   autorisé par le serveur (64 kbit/s par défaut, 96 sans boost, 128 et plus avec les
+   boosts). Petit gain seulement : dès 64 kbit/s, la voix est déjà de très bonne qualité.
 
 Pour mesurer l'effet d'un réglage : relire le même texte et relancer le banc d'essai
 (section précédente), avec et sans le réglage. Par exemple, sans mise à niveau du volume :
