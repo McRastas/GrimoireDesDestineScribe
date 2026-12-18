@@ -5,6 +5,9 @@
 data/*
 !data/.gitkeep
 
+# Cache des modèles Whisper (plusieurs centaines de Mo)
+models/
+
 # Node.js
 node_modules/
 npm-debug.log*

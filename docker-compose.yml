@@ -1,10 +1,14 @@
+# Chemins configurables dans .env (par défaut : dossiers du projet).
+# Les deux dossiers doivent appartenir à l'identifiant 1000 (voir README).
+x-data-volume: &data-volume ${SCRIBE_DATA_PATH:-./data}:/data
+
 services:
   # Toujours allumé : rejoint le salon vocal sur commande et écrit l'audio.
   recorder:
     build: ./recorder
     env_file: .env
     volumes:
-      - ./data:/data
+      - *data-volume
     # Gère proprement les signaux d'arrêt (fin de session avant extinction)
     init: true
     # Laisse le temps de terminer les fichiers audio et d'écrire session.json
@@ -18,11 +22,9 @@ services:
     build: ./transcriber
     env_file: .env
     volumes:
-      - ./data:/data
-      - whisper-models:/models
+      - *data-volume
+      # Cache des modèles Whisper (environ 1,5 Go pour medium, téléchargé une seule fois).
+      # Un dossier plutôt qu'un volume Docker : il reste sur le même disque que le projet.
+      - ${SCRIBE_MODELS_PATH:-./models}:/models
     # Le profil « batch » évite qu'un « docker compose up » le démarre
     profiles: ["batch"]
-
-volumes:
-  # Cache des modèles Whisper (téléchargés une seule fois, plusieurs centaines de Mo)
-  whisper-models:

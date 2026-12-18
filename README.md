@@ -42,8 +42,14 @@ Bot compagnon de [GrimoireDesDestineBOT](https://github.com/McRastas/GrimoireDes
 ```bash
 cp .env.example .env
 # Renseigner au minimum DISCORD_TOKEN, DISCORD_GUILD_ID et SCRIBE_WEBHOOK_URL
-mkdir -p data && sudo chown 1000:1000 data   # les conteneurs tournent avec l'identifiant 1000
+mkdir -p data models && sudo chown 1000:1000 data models   # les conteneurs tournent avec l'identifiant 1000
 ```
+
+Sur une Raspberry Pi, mieux vaut tout placer sur un SSD plutôt que sur la carte SD (écritures
+continues pendant les parties, modèle de 1,5 Go) : le plus simple est de cloner le dépôt
+directement sur le SSD. Sinon, `SCRIBE_DATA_PATH` et `SCRIBE_MODELS_PATH` dans `.env` permettent
+de placer les données ailleurs que dans le projet. Le disque doit être en ext4 : avec exFAT ou
+NTFS, les droits Linux (`chown`) ne s'appliquent pas et les conteneurs ne pourront pas écrire.
 
 Optionnel mais très utile : un glossaire des noms propres de la campagne dans
 `data/glossaire.txt`, un terme par ligne (les lignes en `#` sont des commentaires). Whisper
@@ -125,7 +131,7 @@ Format partagé entre `recorder/src/storage.js` et `transcriber/src/scribe_trans
 Toute modification se fait des deux côtés, en augmentant `schema_version`.
 
 ```
-data/
+data/                                      ou SCRIBE_DATA_PATH
 ├── glossaire.txt                          optionnel
 └── sessions/<AAAA-MM-JJ_HH-MM-SS>_<idSalon>/
     ├── audio/<idUtilisateur>/<débutEnMs>.ogg   une prise de parole (Opus dans Ogg)
