@@ -13,8 +13,10 @@ services:
     init: true
     # Laisse le temps de terminer les fichiers audio et d'écrire session.json
     stop_grace_period: 30s
-    # Même convention que Faerun Bot : démarrage manuel, pas de redémarrage automatique
-    restart: "no"
+    # Redémarre après un redémarrage de la machine ou un plantage, mais reste arrêté
+    # après un « docker compose stop » : un enregistreur absent ferait rater une partie
+    # entière sans que personne ne s'en aperçoive.
+    restart: unless-stopped
 
   # Lancé à la demande (cron la nuit) : transcrit les sessions terminées puis s'arrête.
   #   docker compose run --rm transcriber
