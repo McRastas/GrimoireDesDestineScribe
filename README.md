@@ -1,2 +1,179 @@
 # GrimoireDesDestineScribe
-Bot Scribe qui écouter les partie de jeux de rôle pour les retranscrire
+
+**Le Scribe** écoute les parties de jeu de rôle dans un salon vocal Discord et publie
+le lendemain une chronique écrite en Markdown, avec qui a dit quoi et à quelle heure.
+
+Bot compagnon de [GrimoireDesDestineBOT](https://github.com/McRastas/GrimoireDesDestineBOT).
+
+## Fonctionnement
+
+```
+          pendant la partie                              la nuit (cron)
+┌────────────────────────────────┐            ┌──────────────────────────────────────┐
+│ recorder (Node.js)             │            │ transcriber (Python)                 │
+│ /ecoute-debut → rejoint le     │  data/     │ faster-whisper sur chaque fichier    │
+│ salon, un fichier Ogg par      │ ─────────▶ │ → répliques triées par heure         │
+│ prise de parole et par joueur  │ sessions/  │ → chronique Markdown                 │
+│ /ecoute-fin ou 30 min de       │            │ → publication par webhook Discord    │
+│ silence → session.json         │            │ → suppression de l'audio             │
+└────────────────────────────────┘            └──────────────────────────────────────┘
+```
+
+- **Savoir qui parle est gratuit** : Discord envoie un flux audio séparé pour chaque personne.
+- **Pourquoi deux langages ?** Discord chiffre l'audio de bout en bout (protocole DAVE) depuis
+  mars 2026. En Node.js, `@discordjs/voice` sait déjà le déchiffrer à la réception ; en Python,
+  la prise en charge n'existe encore que dans des corrections non publiées. L'enregistreur reste
+  donc volontairement minuscule, et toute la logique métier est en Python.
+- Les deux services ne communiquent que par le dossier `data/` (voir « Contrat de données »).
+
+## Installation
+
+### 1. Créer le bot sur Discord
+
+1. Sur le portail développeur Discord, créer une application « Le Scribe », onglet **Bot** :
+   copier le jeton. Aucune intention privilégiée n'est nécessaire.
+2. Onglet **OAuth2** : inviter le bot avec les portées `bot` et `applications.commands`, et les
+   permissions **Voir les salons**, **Se connecter**, **Envoyer des messages**.
+3. Dans le salon où publier les chroniques (par exemple `#rp-écrit`) : **Modifier le salon →
+   Intégrations → Webhooks → Nouveau webhook**, puis copier son adresse.
+
+### 2. Configurer
+
+```bash
+cp .env.example .env
+# Renseigner au minimum DISCORD_TOKEN, DISCORD_GUILD_ID et SCRIBE_WEBHOOK_URL
+mkdir -p data && sudo chown 1000:1000 data   # les conteneurs tournent avec l'identifiant 1000
+```
+
+Optionnel mais très utile : un glossaire des noms propres de la campagne dans
+`data/glossaire.txt`, un terme par ligne (les lignes en `#` sont des commentaires). Whisper
+l'utilise pour mieux orthographier les lieux et les personnages.
+
+```text
+# Lieux
+Faerûn
+Luskan
+# Personnages
+Drizzt Do'Urden
+```
+
+### 3. Lancer
+
+```bash
+docker compose up -d --build recorder       # l'enregistreur, à laisser tourner
+docker compose build transcriber            # construit l'image du transcripteur
+```
+
+Passage de nuit, par exemple à 2 h du matin (`crontab -e`) :
+
+```cron
+0 2 * * * cd /chemin/vers/GrimoireDesDestineScribe && docker compose run --rm transcriber >> data/transcriber.log 2>&1
+```
+
+## Utilisation
+
+| Commande | Effet |
+|---|---|
+| `/ecoute-debut` | Le Scribe rejoint ton salon vocal et l'annonce publiquement |
+| `/ecoute-fin` | Arrête l'écoute et sauvegarde la session |
+| `/ecoute-statut` | Durée, participants et nombre de prises de parole (visible par toi seul) |
+
+L'écoute s'arrête aussi toute seule après `SCRIBE_INACTIVITY_MINUTES` minutes sans personne
+qui parle, si le bot est déconnecté du salon, ou si le conteneur est arrêté (la session en
+cours est alors sauvegardée). Avec `SCRIBE_ROLE_ID`, seul ce rôle peut lancer ou arrêter l'écoute.
+
+### Commandes utiles du transcripteur
+
+```bash
+# Transcrire sans publier : relire et corriger data/sessions/<id>/transcript.md à la main…
+docker compose run --rm transcriber --dry-run
+# … puis le passage suivant publie le fichier tel quel, sans retranscrire
+docker compose run --rm transcriber
+
+# Une seule session, journaux détaillés
+docker compose run --rm transcriber --session 2026-12-18_19-00-00_123456789 -v
+```
+
+Pour forcer une nouvelle transcription, supprimer `transcript.md` dans le dossier de la session.
+Une session en échec (Discord indisponible, fichier corrompu…) reste en attente et est
+retentée au passage suivant ; rien n'est supprimé tant que la publication n'a pas réussi.
+
+## Choix du modèle Whisper (Raspberry Pi 5)
+
+| `SCRIBE_WHISPER_MODEL` | Vitesse estimée pour 3 h d'audio | Qualité en français |
+|---|---|---|
+| `small` | environ 2 à 3 h | correcte |
+| `medium` (par défaut) | environ 5 à 8 h | bonne |
+| `large-v3-turbo` | environ 7 à 10 h | la meilleure |
+
+Estimations à confirmer : chronométrer un essai sur une vraie session avant de choisir.
+Un refroidissement actif est indispensable pour garder les performances de la Pi.
+
+## Confidentialité
+
+Enregistrer des voix est un traitement de données personnelles (règlement général sur la
+protection des données) :
+
+- prévenir les joueurs avant la première session et obtenir leur accord ;
+- le Scribe annonce publiquement chaque début d'écoute ;
+- l'audio est supprimé dès que la chronique est publiée (`SCRIBE_KEEP_AUDIO=false`) ;
+- le dossier `data/` n'est jamais versionné (voir `.gitignore`).
+
+## Contrat de données
+
+Format partagé entre `recorder/src/storage.js` et `transcriber/src/scribe_transcriber/storage.py`.
+Toute modification se fait des deux côtés, en augmentant `schema_version`.
+
+```
+data/
+├── glossaire.txt                          optionnel
+└── sessions/<AAAA-MM-JJ_HH-MM-SS>_<idSalon>/
+    ├── audio/<idUtilisateur>/<débutEnMs>.ogg   une prise de parole (Opus dans Ogg)
+    ├── session.json                            écrit à la fin par l'enregistreur
+    ├── transcript.md                           écrit par le transcripteur
+    └── .published                              chronique publiée
+```
+
+`session.json` (version 1) :
+
+```json
+{
+  "schema_version": 1,
+  "session_id": "2026-12-18_19-00-00_123456789",
+  "guild_id": "…",
+  "channel_id": "123456789",
+  "channel_name": "Taverne",
+  "text_channel_id": "…",
+  "started_by": "…",
+  "started_at": "2026-12-18T19:00:00.000Z",
+  "ended_at": "2026-12-18T22:12:00.000Z",
+  "end_reason": "command | inactivity | disconnected | shutdown",
+  "participants": { "idUtilisateur": "Pseudo sur le serveur" }
+}
+```
+
+Une session sans `session.json` est en cours d'enregistrement : le transcripteur l'ignore.
+
+## Développement
+
+```bash
+# Enregistreur
+cd recorder && npm install && npm test && npm run check
+
+# Transcripteur
+cd transcriber
+python -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev]"
+pytest
+ruff check . && ruff format --check .
+```
+
+## Prochaines étapes
+
+- [ ] Mise au propre par un modèle de langage (séparer le jeu du hors-jeu, style narratif)
+- [ ] Publication en plusieurs messages dans un fil, en plus du fichier joint
+- [ ] Retrait des répétitions en boucle que Whisper produit parfois
+
+## Licence
+
+GPL-3.0, voir [LICENSE](LICENSE).

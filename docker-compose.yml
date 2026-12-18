@@ -1,0 +1,28 @@
+services:
+  # Toujours allumé : rejoint le salon vocal sur commande et écrit l'audio.
+  recorder:
+    build: ./recorder
+    env_file: .env
+    volumes:
+      - ./data:/data
+    # Gère proprement les signaux d'arrêt (fin de session avant extinction)
+    init: true
+    # Laisse le temps de terminer les fichiers audio et d'écrire session.json
+    stop_grace_period: 30s
+    # Même convention que Faerun Bot : démarrage manuel, pas de redémarrage automatique
+    restart: "no"
+
+  # Lancé à la demande (cron la nuit) : transcrit les sessions terminées puis s'arrête.
+  #   docker compose run --rm transcriber
+  transcriber:
+    build: ./transcriber
+    env_file: .env
+    volumes:
+      - ./data:/data
+      - whisper-models:/models
+    # Le profil « batch » évite qu'un « docker compose up » le démarre
+    profiles: ["batch"]
+
+volumes:
+  # Cache des modèles Whisper (téléchargés une seule fois, plusieurs centaines de Mo)
+  whisper-models:
