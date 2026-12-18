@@ -47,6 +47,7 @@ function positiveInt(name, fallback) {
  * @property {string} dataDir
  * @property {number} inactivityMs
  * @property {number} segmentSilenceMs
+ * @property {number} ownerGraceMs  délai avant l'arrêt quand le lanceur quitte le salon
  */
 
 /** @returns {Readonly<Config>} */
@@ -58,5 +59,6 @@ export function loadConfig() {
     dataDir: optional('SCRIBE_DATA_DIR') ?? '/data',
     inactivityMs: positiveInt('SCRIBE_INACTIVITY_MINUTES', 30) * 60_000,
     segmentSilenceMs: positiveInt('SCRIBE_SEGMENT_SILENCE_MS', 1000),
+    ownerGraceMs: positiveInt('SCRIBE_OWNER_GRACE_SECONDS', 60) * 1000,
   });
 }

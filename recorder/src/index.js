@@ -65,6 +65,11 @@ client.on(Events.InteractionCreate, (interaction) => {
   });
 });
 
+// Départ du joueur qui a lancé l'écoute (voir ownership.js)
+client.on(Events.VoiceStateUpdate, (oldState, newState) => {
+  commands.onVoiceStateUpdate(oldState, newState);
+});
+
 let shuttingDown = false;
 
 /** @param {NodeJS.Signals} signal */

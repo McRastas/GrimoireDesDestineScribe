@@ -10,6 +10,7 @@ import {
   channelMention,
 } from 'discord.js';
 
+import { canStopSession } from './ownership.js';
 import { RecordingSession } from './session.js';
 
 export const commandDefinitions = [
@@ -27,11 +28,17 @@ export const commandDefinitions = [
     .setContexts(InteractionContextType.Guild),
 ];
 
-/** @type {Record<import('./session.js').EndReason, (config: import('./config.js').Config) => string>} */
+/**
+ * @type {Record<
+ *   import('./session.js').EndReason,
+ *   (config: import('./config.js').Config, session: RecordingSession) => string
+ * >}
+ */
 const END_REASON_LABELS = {
   command: () => 'arrêt demandé',
   inactivity: (config) => `${config.inactivityMs / 60_000} minutes sans personne qui parle`,
   disconnected: () => 'le Scribe a été déconnecté du salon',
+  'owner-left': (_config, session) => `${session.startedByName} a quitté le salon vocal`,
   shutdown: () => 'redémarrage du Scribe',
 };
 
@@ -65,9 +72,10 @@ export function createCommandHandler(config) {
 
   /**
    * @param {import('./session.js').SessionSummary} summary
+   * @param {RecordingSession} session
    */
-  function formatSummary(summary) {
-    const reason = END_REASON_LABELS[summary.reason](config);
+  function formatSummary(summary, session) {
+    const reason = END_REASON_LABELS[summary.reason](config, session);
     if (summary.segmentCount === 0) {
       return `🔇 Fin de l'écoute (${reason}) : personne n'a parlé, rien n'a été enregistré.`;
     }
@@ -95,7 +103,7 @@ export function createCommandHandler(config) {
     if (summary.reason === 'command') return;
     const channel = await client.channels.fetch(session.textChannelId).catch(() => null);
     if (channel?.isSendable()) {
-      await channel.send({ content: formatSummary(summary), allowedMentions: { parse: [] } });
+      await channel.send({ content: formatSummary(summary, session), allowedMentions: { parse: [] } });
     }
   }
 
@@ -117,7 +125,8 @@ export function createCommandHandler(config) {
     if (existing) {
       return replyError(
         interaction,
-        `J'écoute déjà ${channelMention(existing.channel.id)}. Utilise \`/ecoute-fin\` pour arrêter.`,
+        `**${existing.startedByName}** a déjà lancé l'écoute dans ${channelMention(existing.currentChannelId)}. ` +
+          "Elle s'arrêtera quand il utilisera `/ecoute-fin` ou quittera le salon vocal.",
       );
     }
     const me = interaction.guild.members.me;
@@ -129,6 +138,7 @@ export function createCommandHandler(config) {
       channel: voiceChannel,
       textChannelId: interaction.channelId,
       startedBy: interaction.user.id,
+      startedByName: interaction.member.displayName,
       config,
       onEnd: (s, summary) => onSessionEnd(interaction.client, s, summary),
     });
@@ -148,9 +158,10 @@ export function createCommandHandler(config) {
 
     await interaction.editReply({
       content: [
-        `🎙️ **Le Scribe écoute ${channelMention(voiceChannel.id)}**`,
+        `🎙️ **Le Scribe écoute ${channelMention(voiceChannel.id)}**, à la demande de **${interaction.member.displayName}**`,
         'Ce qui est dit dans ce salon est enregistré pour être retranscrit dans une chronique écrite.',
-        `Les fichiers audio sont supprimés après la transcription. Arrêt avec \`/ecoute-fin\`, ou automatiquement après ${config.inactivityMs / 60_000} minutes de silence.`,
+        'Les fichiers audio sont supprimés après la transcription.',
+        `Arrêt : \`/ecoute-fin\` par ${interaction.member.displayName}, son départ du salon, ou ${config.inactivityMs / 60_000} minutes de silence.`,
       ].join('\n'),
       allowedMentions: { parse: [] },
     });
@@ -158,19 +169,31 @@ export function createCommandHandler(config) {
 
   /** @param {import('discord.js').ChatInputCommandInteraction<'cached'>} interaction */
   async function handleStop(interaction) {
-    if (!isAllowed(interaction)) {
-      return replyError(interaction, "Tu n'as pas le rôle nécessaire pour arrêter l'écoute.");
-    }
     const session = sessions.get(interaction.guildId);
     if (!session) {
       return replyError(interaction, "Je n'écoute aucun salon en ce moment.");
+    }
+    const allowed = canStopSession({
+      userId: interaction.user.id,
+      ownerId: session.startedBy,
+      canMoveMembers: interaction.memberPermissions.has(PermissionFlagsBits.MoveMembers),
+    });
+    if (!allowed) {
+      return replyError(
+        interaction,
+        `Seul **${session.startedByName}**, qui a lancé l'écoute, peut l'arrêter. ` +
+          "Elle s'arrête aussi toute seule s'il quitte le salon vocal.",
+      );
     }
     if (session.isStopping) {
       return replyError(interaction, "L'écoute est déjà en train de s'arrêter.");
     }
     await interaction.deferReply();
     const summary = await session.stop('command');
-    await interaction.editReply({ content: formatSummary(summary), allowedMentions: { parse: [] } });
+    await interaction.editReply({
+      content: formatSummary(summary, session),
+      allowedMentions: { parse: [] },
+    });
   }
 
   /** @param {import('discord.js').ChatInputCommandInteraction<'cached'>} interaction */
@@ -178,7 +201,7 @@ export function createCommandHandler(config) {
     const session = sessions.get(interaction.guildId);
     const content = session
       ? [
-          `🎙️ J'écoute ${channelMention(session.channel.id)} depuis ${formatDuration(Date.now() - session.startedAt.getTime())}.`,
+          `🎙️ J'écoute ${channelMention(session.currentChannelId)} depuis ${formatDuration(Date.now() - session.startedAt.getTime())}, à la demande de **${session.startedByName}**.`,
           `${session.participantCount} participant(s) · ${session.segmentCount} prises de parole enregistrées.`,
         ].join('\n')
       : "🔇 Je n'écoute aucun salon en ce moment.";
@@ -202,6 +225,19 @@ export function createCommandHandler(config) {
         return;
       }
       await handler(interaction);
+    },
+
+    /**
+     * Suit le joueur qui a lancé l'écoute : s'il quitte le salon, l'écoute s'arrête
+     * après le délai de grâce.
+     * @param {import('discord.js').VoiceState} _oldState
+     * @param {import('discord.js').VoiceState} newState
+     */
+    onVoiceStateUpdate(_oldState, newState) {
+      const session = sessions.get(newState.guild.id);
+      if (session && newState.id === session.startedBy) {
+        session.ownerMoved(newState.channelId);
+      }
     },
 
     /** @param {import('./session.js').EndReason} reason */

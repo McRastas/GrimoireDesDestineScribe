@@ -88,13 +88,21 @@ Sinon, il arrête les conteneurs listés dans `SCRIBE_PAUSE_CONTAINERS` pour lib
 
 | Commande | Effet |
 |---|---|
-| `/ecoute-debut` | Le Scribe rejoint ton salon vocal et l'annonce publiquement |
-| `/ecoute-fin` | Arrête l'écoute et sauvegarde la session |
-| `/ecoute-statut` | Durée, participants et nombre de prises de parole (visible par toi seul) |
+| `/ecoute-debut` | Le Scribe rejoint ton salon vocal et l'annonce publiquement : tu deviens responsable de l'écoute |
+| `/ecoute-fin` | Arrête l'écoute et sauvegarde la session (réservé à celui qui l'a lancée) |
+| `/ecoute-statut` | Durée, lanceur, participants et nombre de prises de parole (visible par toi seul) |
+
+Une seule écoute à la fois par serveur, sous la responsabilité du joueur qui l'a lancée :
+
+- lui seul peut l'arrêter avec `/ecoute-fin`, ainsi que les modérateurs qui ont la
+  permission « Déplacer des membres » (ils peuvent de toute façon sortir le bot du salon) ;
+- personne d'autre ne peut la relancer tant qu'elle tourne ;
+- s'il quitte le salon vocal, ou passe dans un autre, l'écoute s'arrête après
+  `SCRIBE_OWNER_GRACE_SECONDS` secondes (60 par défaut), sauf s'il revient entre-temps.
 
 L'écoute s'arrête aussi toute seule après `SCRIBE_INACTIVITY_MINUTES` minutes sans personne
-qui parle, si le bot est déconnecté du salon, ou si le conteneur est arrêté (la session en
-cours est alors sauvegardée). Avec `SCRIBE_ROLE_ID`, seul ce rôle peut lancer ou arrêter l'écoute.
+qui parle, si le bot est sorti du salon, ou si le conteneur est arrêté (la session en cours
+est alors sauvegardée). Avec `SCRIBE_ROLE_ID`, seul ce rôle peut lancer l'écoute.
 
 ### Commandes utiles du transcripteur
 

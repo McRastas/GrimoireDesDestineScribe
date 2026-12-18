@@ -17,6 +17,7 @@ import {
 } from '@discordjs/voice';
 
 import { OggOpusWriter } from './ogg-opus-writer.js';
+import { OwnerWatch } from './ownership.js';
 import { forwardWithPauses } from './pauses.js';
 import {
   buildSessionId,
@@ -30,7 +31,7 @@ const READY_TIMEOUT_MS = 20_000;
 const RECONNECT_TIMEOUT_MS = 5_000;
 const INACTIVITY_CHECK_MS = 60_000;
 
-/** @typedef {'command' | 'inactivity' | 'disconnected' | 'shutdown'} EndReason */
+/** @typedef {'command' | 'inactivity' | 'disconnected' | 'owner-left' | 'shutdown'} EndReason */
 
 /**
  * @typedef {object} SessionSummary
@@ -45,7 +46,8 @@ const INACTIVITY_CHECK_MS = 60_000;
  * @typedef {object} RecordingSessionOptions
  * @property {import('discord.js').VoiceBasedChannel} channel
  * @property {string} textChannelId  salon où la commande a été lancée
- * @property {string} startedBy
+ * @property {string} startedBy  joueur qui a lancé l'écoute : lui seul peut l'arrêter
+ * @property {string} startedByName  son pseudo sur le serveur, pour les messages
  * @property {import('./config.js').Config} config
  * @property {(session: RecordingSession, summary: SessionSummary) => Promise<void> | void} onEnd
  */
@@ -63,13 +65,19 @@ export class RecordingSession {
   #inactivityTimer;
   /** @type {Promise<SessionSummary> | null} */
   #stopPromise = null;
+  #ownerWatch;
 
   /** @param {RecordingSessionOptions} options */
-  constructor({ channel, textChannelId, startedBy, config, onEnd }) {
+  constructor({ channel, textChannelId, startedBy, startedByName, config, onEnd }) {
     this.channel = channel;
     this.textChannelId = textChannelId;
     this.startedBy = startedBy;
+    this.startedByName = startedByName;
     this.config = config;
+    this.#ownerWatch = new OwnerWatch({
+      graceMs: config.ownerGraceMs,
+      onGone: () => void this.stop('owner-left'),
+    });
     this.onEnd = onEnd;
     this.startedAt = new Date();
     this.id = buildSessionId(this.startedAt, channel.id);
@@ -86,6 +94,29 @@ export class RecordingSession {
 
   get isStopping() {
     return this.#stopPromise !== null;
+  }
+
+  /** Salon où se trouve le bot : celui de départ, ou un autre si un modérateur l'a déplacé. */
+  get currentChannelId() {
+    return this.#connection?.joinConfig.channelId ?? this.channel.id;
+  }
+
+  /**
+   * À appeler à chaque changement d'état vocal du joueur qui a lancé l'écoute.
+   * @param {string | null} ownerChannelId  salon où il se trouve désormais (null : parti)
+   */
+  ownerMoved(ownerChannelId) {
+    if (this.isStopping) return;
+    const present = ownerChannelId === this.currentChannelId;
+    if (present && this.#ownerWatch.isAway) {
+      this.#ownerWatch.returned();
+      console.log(`[${this.id}] ${this.startedByName} est revenu : l'écoute continue`);
+    } else if (!present && !this.#ownerWatch.isAway) {
+      this.#ownerWatch.left();
+      console.log(
+        `[${this.id}] ${this.startedByName} a quitté le salon : arrêt dans ${this.config.ownerGraceMs / 1000} s s'il ne revient pas`,
+      );
+    }
   }
 
   async start() {
@@ -135,6 +166,7 @@ export class RecordingSession {
   /** @param {EndReason} reason */
   async #doStop(reason) {
     clearInterval(this.#inactivityTimer);
+    this.#ownerWatch.dispose();
 
     // Détruire la connexion ferme tous les flux de réception ; chaque fichier
     // Ogg se termine alors proprement (voir #recordSegment).
