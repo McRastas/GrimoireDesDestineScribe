@@ -47,6 +47,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         logging.getLogger("scribe_transcriber").setLevel(logging.DEBUG)
 
     try:
+        return run(args)
+    except KeyboardInterrupt:
+        # Rien n'est perdu : transcript.md n'est écrit qu'en fin de session
+        logger.warning(
+            "Interrompu. Les sessions non terminées seront reprises au prochain passage."
+        )
+        return 130  # convention Unix pour un arrêt par Ctrl+C
+
+
+def run(args: argparse.Namespace) -> int:
+    try:
         settings = Settings.from_env()
     except ConfigError as exc:
         logger.error("Configuration invalide : %s", exc)

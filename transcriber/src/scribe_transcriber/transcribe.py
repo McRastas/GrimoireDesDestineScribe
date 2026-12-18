@@ -108,6 +108,11 @@ class WhisperTranscriber:
             # Ne pas réutiliser le texte précédent comme contexte : évite les boucles
             # de répétition, fréquentes sur de la parole découpée
             condition_on_previous_text=False,
+            # Un seul essai par passage. Par défaut, Whisper recommence jusqu'à 5 fois un
+            # passage qu'il juge douteux : mesuré sur la Pi, un lot de 45 s a ainsi pris
+            # plus de 12 minutes. Les répétitions que ce repli évitait sont retirées
+            # ensuite par text_cleanup.collapse_repetitions.
+            temperature=0.0,
         )
         # « segments » est un générateur : la transcription a lieu pendant cette boucle,
         # phrase par phrase. Avec -v, chaque phrase s'affiche dès qu'elle est reconnue.

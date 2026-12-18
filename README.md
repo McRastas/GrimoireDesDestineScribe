@@ -109,13 +109,23 @@ retentée au passage suivant ; rien n'est supprimé tant que la publication n'a 
 
 ## Choix du modèle Whisper (Raspberry Pi 5)
 
-| `SCRIBE_WHISPER_MODEL` | Vitesse estimée pour 3 h d'audio | Qualité en français |
+| `SCRIBE_WHISPER_MODEL` | Mémoire mesurée | Qualité en français |
 |---|---|---|
-| `small` | environ 2 à 3 h | correcte |
-| `medium` (par défaut) | environ 5 à 8 h | bonne |
-| `large-v3-turbo` | environ 7 à 10 h | la meilleure |
+| `small` | environ 1 Go (estimation) | correcte |
+| `medium` (par défaut) | **2,5 Go** (mesuré sur Pi 5) | bonne |
 
-Estimations à confirmer : chronométrer un essai sur une vraie session avant de choisir.
+Mesures sur une Raspberry Pi 5 à **4 Go** de mémoire, avec Foundry, Jellyfin, Komga et
+Minecraft à côté :
+
+- `medium` n'y tient qu'en arrêtant Minecraft ; avec Minecraft, la Pi a manqué de mémoire
+  et redémarré en pleine transcription.
+- Avec `medium` et un faisceau de 5, il faut environ 3 minutes de calcul pour 1 minute
+  de parole.
+- `SCRIBE_WHISPER_BEAM_SIZE=1` accélère nettement l'écriture du texte, qui est la partie
+  la plus lente sur processeur.
+
+Pour une Pi à 4 Go, commencer par `small` avec un faisceau de 1, et ne passer à `medium`
+que si la qualité ne suffit pas. Chronométrer avec `--dry-run -v` sur une vraie session.
 Un refroidissement actif est indispensable pour garder les performances de la Pi.
 
 ## Confidentialité

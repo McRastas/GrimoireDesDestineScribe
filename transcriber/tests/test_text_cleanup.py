@@ -1,6 +1,6 @@
 import pytest
 
-from scribe_transcriber.text_cleanup import clean_text, is_hallucination
+from scribe_transcriber.text_cleanup import clean_text, collapse_repetitions, is_hallucination
 
 
 @pytest.mark.parametrize(
@@ -37,3 +37,26 @@ def test_known_hallucinations_are_dropped(text: str) -> None:
 
 def test_normal_thanks_is_kept() -> None:
     assert clean_text("Merci !") == "Merci !"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (
+            "Je ne sais pas. Je ne sais pas. Je ne sais pas. Je ne sais pas. Je ne sais pas.",
+            "Je ne sais pas.",
+        ),
+        (
+            "Il ouvre la porte, et puis et puis et puis et puis et puis il entre.",
+            "Il ouvre la porte, et puis il entre.",
+        ),
+    ],
+)
+def test_whisper_loops_are_collapsed(raw: str, expected: str) -> None:
+    assert collapse_repetitions(raw) == expected
+
+
+def test_natural_repetition_is_kept() -> None:
+    # Trois fois, c'est encore de l'oral normal
+    text = "Non, non, non, pas question."
+    assert collapse_repetitions(text) == text
