@@ -10,9 +10,15 @@ import pytest
 from fakes import FakePublisher, FakeTranscriber, fake_loader
 from scribe_transcriber.config import Settings
 from scribe_transcriber.models import TimedText
-from scribe_transcriber.pipeline import process_pending, process_session, transcribe_segments
+from scribe_transcriber.pipeline import (
+    TranscriptionFailedError,
+    process_pending,
+    process_session,
+    transcribe_segments,
+)
 from scribe_transcriber.publish import PublishError
 from scribe_transcriber.storage import list_segments, load_session
+from scribe_transcriber.transcribe import ModelLoadError
 
 
 def test_each_sentence_goes_back_to_its_own_segment(make_session: Callable[..., Path]) -> None:
@@ -136,6 +142,62 @@ def test_failing_batch_does_not_break_session(
     content = publisher.published[0]["content"]
     assert "Gaetan** : Vous entrez" in content
     assert "Lyra** :" not in content
+
+
+def test_model_load_error_keeps_session_pending(
+    settings: Settings, make_session: Callable[..., Path]
+) -> None:
+    class NoModel(FakeTranscriber):
+        def transcribe(self, audio: np.ndarray) -> list[TimedText]:
+            raise ModelLoadError("pas de réseau")
+
+    directory = make_session()
+    publisher = FakePublisher()
+    failures = process_pending(
+        settings, transcriber=NoModel(), publisher=publisher, audio_loader=fake_loader
+    )
+
+    assert failures == 1
+    assert publisher.published == []  # surtout pas de chronique vide
+    assert not (directory / "transcript.md").exists()
+    assert (directory / "audio").exists()  # l'audio est gardé pour la nuit suivante
+
+
+def test_session_where_every_batch_fails_is_not_published(
+    settings: Settings, make_session: Callable[..., Path]
+) -> None:
+    class Broken(FakeTranscriber):
+        def transcribe(self, audio: np.ndarray) -> list[TimedText]:
+            raise RuntimeError("lot corrompu")
+
+    directory = make_session()
+    publisher = FakePublisher()
+    with pytest.raises(TranscriptionFailedError):
+        process_session(
+            directory,
+            settings=settings,
+            transcriber=Broken(),
+            publisher=publisher,
+            audio_loader=fake_loader,
+        )
+    assert publisher.published == []
+    assert (directory / "audio").exists()
+
+
+def test_session_with_only_unreadable_files_is_not_published(
+    settings: Settings, make_session: Callable[..., Path]
+) -> None:
+    def loader(path: Path) -> np.ndarray:
+        raise ValueError("fichier corrompu")
+
+    with pytest.raises(TranscriptionFailedError):
+        process_session(
+            make_session(),
+            settings=settings,
+            transcriber=FakeTranscriber(),
+            publisher=FakePublisher(),
+            audio_loader=loader,
+        )
 
 
 def test_unreadable_file_is_skipped(settings: Settings, make_session: Callable[..., Path]) -> None:

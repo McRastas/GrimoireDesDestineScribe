@@ -128,6 +128,35 @@ Pour une Pi à 4 Go, commencer par `small` avec un faisceau de 1, et ne passer �
 que si la qualité ne suffit pas. Chronométrer avec `--dry-run -v` sur une vraie session.
 Un refroidissement actif est indispensable pour garder les performances de la Pi.
 
+### Comparer les modèles sur un texte lu
+
+1. Écrire un texte de 2 à 3 minutes de lecture dans `data/texte.txt`, avec des noms de la
+   campagne, des chiffres et un peu de dialogue.
+2. Le lire dans un salon vocal, entre `/ecoute-debut` et `/ecoute-fin` : on teste ainsi la
+   vraie qualité audio de Discord.
+3. Lancer le banc d'essai (chaque modèle tourne à part, l'un après l'autre) :
+
+```bash
+docker compose run --rm --entrypoint python transcriber -m scribe_transcriber.benchmark \
+  --session <dossier de la session> --reference /data/texte.txt \
+  --models small large-v3-turbo /models/fr-distil-dec4/ctranslate2
+```
+
+Résultat : temps de calcul, rapport calcul / durée audio, mémoire maximale et taux
+d'erreur par mot de chaque modèle. Le texte obtenu par chacun est écrit dans
+`data/benchmark-<modèle>.txt`.
+
+Modèles affinés pour le français (format faster-whisper dans un sous-dossier
+`ctranslate2`), à télécharger une fois puis à désigner par leur chemin :
+
+```bash
+docker compose run --rm --entrypoint python transcriber -c "
+from huggingface_hub import snapshot_download
+snapshot_download('bofenghuang/whisper-large-v3-french-distil-dec4',
+                  local_dir='/models/fr-distil-dec4', allow_patterns='ctranslate2/*')"
+# puis, pour l'utiliser : SCRIBE_WHISPER_MODEL=/models/fr-distil-dec4/ctranslate2
+```
+
 ## Confidentialité
 
 Enregistrer des voix est un traitement de données personnelles (règlement général sur la

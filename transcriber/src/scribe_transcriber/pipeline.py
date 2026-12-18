@@ -22,9 +22,15 @@ from .storage import (
     write_transcript,
 )
 from .text_cleanup import clean_text
-from .transcribe import Transcriber, load_audio
+from .transcribe import ModelLoadError, Transcriber, load_audio
 
 logger = logging.getLogger(__name__)
+
+
+class TranscriptionFailedError(RuntimeError):
+    """Aucun lot n'a pu être transcrit : la session reste en attente plutôt que d'être
+    publiée vide (et son audio supprimé)."""
+
 
 # Une ligne de progression au plus toutes les 30 secondes, et toujours à la fin :
 # assez pour savoir que ça avance, sans noyer les journaux d'une session de 3 heures
@@ -53,14 +59,17 @@ def transcribe_segments(
     """Transcrit les prises de parole par lots (voir batching.py), puis rattache chaque
     phrase à sa prise de parole d'origine, avec des temps relatifs à celle-ci.
 
-    Un fichier ou un lot illisible est ignoré sans perdre toute la session.
+    Un fichier ou un lot illisible est ignoré sans perdre toute la session. En revanche,
+    un modèle impossible à charger, ou une session dont aucun lot ne passe, lève une
+    erreur : mieux vaut réessayer la nuit suivante que publier une chronique vide.
     ``audio_loader`` et ``clock`` sont injectables pour les tests.
     """
     pieces_by_segment: dict[AudioSegment, list[TimedText]] = {}
-    done = reported = 0
+    done = reported = batches = failed = 0
     started = last_report = clock()
 
     for batch in build_batches(segments, audio_loader):
+        batches += 1
         logger.debug(
             "Lot de %s : %d prises de parole, %.0f s d'audio",
             batch.speaker_id,
@@ -69,7 +78,10 @@ def transcribe_segments(
         )
         try:
             pieces = transcriber.transcribe(batch.samples)
+        except ModelLoadError:
+            raise  # sans modèle, tous les lots échoueraient : on arrête tout de suite
         except Exception:
+            failed += 1
             logger.exception(
                 "Lot illisible ignoré (%d prises de parole de %s)",
                 len(batch.placements),
@@ -95,6 +107,11 @@ def transcribe_segments(
         if now - last_report >= _PROGRESS_INTERVAL_S:
             _log_progress(done, len(segments), now - started)
             last_report, reported = now, done
+
+    if segments and failed == batches:
+        raise TranscriptionFailedError(
+            f"Aucun des {batches} lots n'a pu être transcrit ({len(segments)} prises de parole)"
+        )
 
     # Ligne finale, sauf si le dernier lot vient déjà d'être annoncé
     if done != reported or done == 0:

@@ -42,6 +42,14 @@ def load_audio(path: Path) -> np.ndarray:
     return decode_audio(str(path), sampling_rate=SAMPLE_RATE)
 
 
+class ModelLoadError(RuntimeError):
+    """Le modèle n'a pas pu être chargé (réseau, disque, nom inconnu…).
+
+    À ne jamais confondre avec un lot audio illisible : sans modèle, tout échouerait,
+    et la session serait publiée vide puis son audio supprimé.
+    """
+
+
 class Transcriber(Protocol):
     """Tout objet qui a cette méthode convient : le vrai Whisper ou un faux dans les tests.
 
@@ -100,12 +108,17 @@ class WhisperTranscriber:
                 self._beam_size,
             )
             started = time.monotonic()
-            self._model = WhisperModel(
-                self._model_name,
-                device="cpu",
-                compute_type=self._compute_type,
-                cpu_threads=self._threads,
-            )
+            try:
+                self._model = WhisperModel(
+                    self._model_name,
+                    device="cpu",
+                    compute_type=self._compute_type,
+                    cpu_threads=self._threads,
+                )
+            except Exception as exc:
+                raise ModelLoadError(
+                    f"Impossible de charger le modèle Whisper {self._model_name!r} : {exc}"
+                ) from exc
             logger.info("Modèle chargé en %.0f s", time.monotonic() - started)
         return self._model
 
