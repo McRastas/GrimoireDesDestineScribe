@@ -62,6 +62,7 @@ def settings(tmp_path: Path) -> Settings:
         whisper_model="tiny",
         whisper_compute_type="int8",
         whisper_threads=1,
+        whisper_beam_size=1,
         language="fr",
         glossary=(),
         merge_gap=timedelta(seconds=4),

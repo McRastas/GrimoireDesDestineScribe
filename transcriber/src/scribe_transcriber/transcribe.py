@@ -50,11 +50,13 @@ class WhisperTranscriber:
         compute_type: str,
         threads: int,
         language: str,
+        beam_size: int = 5,
         glossary: Sequence[str] = (),
     ) -> None:
         self._model_name = model_name
         self._compute_type = compute_type
         self._threads = threads
+        self._beam_size = beam_size
         self._language = language
         # Le « prompt initial » oriente Whisper vers l'orthographe des noms propres du jeu
         self._initial_prompt = f"Glossaire : {', '.join(glossary)}." if glossary else None
@@ -66,6 +68,7 @@ class WhisperTranscriber:
             model_name=settings.whisper_model,
             compute_type=settings.whisper_compute_type,
             threads=settings.whisper_threads,
+            beam_size=settings.whisper_beam_size,
             language=settings.language,
             glossary=settings.glossary,
         )
@@ -75,10 +78,11 @@ class WhisperTranscriber:
             from faster_whisper import WhisperModel
 
             logger.info(
-                "Chargement du modèle Whisper %s (%s, %d cœurs)…",
+                "Chargement du modèle Whisper %s (%s, %d cœurs, faisceau de %d)…",
                 self._model_name,
                 self._compute_type,
                 self._threads,
+                self._beam_size,
             )
             started = time.monotonic()
             self._model = WhisperModel(
@@ -96,7 +100,9 @@ class WhisperTranscriber:
             audio,
             language=self._language,
             initial_prompt=self._initial_prompt,
-            beam_size=5,
+            # Nombre de phrases candidates explorées en parallèle. C'est le réglage qui pèse
+            # le plus sur la vitesse sur processeur : 1 est 2 à 3 fois plus rapide que 5
+            beam_size=self._beam_size,
             # Retire les blancs : plus rapide et limite les phrases inventées sur du silence
             vad_filter=True,
             # Ne pas réutiliser le texte précédent comme contexte : évite les boucles

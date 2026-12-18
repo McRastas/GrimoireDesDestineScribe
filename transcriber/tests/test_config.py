@@ -10,6 +10,7 @@ def test_defaults(tmp_path: Path) -> None:
     settings = Settings.from_env({"SCRIBE_DATA_DIR": str(tmp_path)})
     assert settings.whisper_model == "medium"
     assert settings.whisper_threads == 4
+    assert settings.whisper_beam_size == 5
     assert settings.webhook_url is None
     assert settings.keep_audio is False
     assert settings.merge_gap == timedelta(seconds=4)

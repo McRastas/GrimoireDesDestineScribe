@@ -26,6 +26,7 @@ class Settings:
     whisper_model: str
     whisper_compute_type: str
     whisper_threads: int
+    whisper_beam_size: int
     language: str
     glossary: tuple[str, ...]
     merge_gap: timedelta
@@ -45,6 +46,7 @@ class Settings:
             whisper_model=env.get("SCRIBE_WHISPER_MODEL", "medium"),
             whisper_compute_type=env.get("SCRIBE_WHISPER_COMPUTE_TYPE", "int8"),
             whisper_threads=_positive_int(env, "SCRIBE_WHISPER_THREADS", 4),
+            whisper_beam_size=_positive_int(env, "SCRIBE_WHISPER_BEAM_SIZE", 5),
             language=env.get("SCRIBE_LANGUAGE", "fr"),
             glossary=load_glossary(glossary_file),
             merge_gap=timedelta(seconds=_positive_float(env, "SCRIBE_MERGE_GAP_SECONDS", 4.0)),
