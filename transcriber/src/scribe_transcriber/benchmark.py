@@ -29,7 +29,7 @@ from pathlib import Path
 from .config import ConfigError, Settings
 from .models import AudioSegment
 from .pipeline import transcribe_segments
-from .storage import list_segments, load_session, sessions_root
+from .storage import PUBLISHED_MARKER, list_segments, load_session, sessions_root
 from .transcribe import SAMPLE_RATE, WhisperTranscriber, load_audio
 
 logger = logging.getLogger("scribe_transcriber.benchmark")
@@ -79,7 +79,14 @@ def check_source(
         return None if audio.is_file() else f"Fichier audio introuvable : {audio}"
     root = sessions_root(settings.data_dir)
     if session and (root / session / "session.json").is_file():
-        return None
+        if any((root / session).glob("audio/*/*.ogg")):
+            return None
+        hint = (
+            " : elle a été publiée, et son audio supprimé (SCRIBE_KEEP_AUDIO=false)"
+            if (root / session / PUBLISHED_MARKER).exists()
+            else ""
+        )
+        return f"La session {session} ne contient aucun fichier audio{hint}."
     available = sorted(p.name for p in root.glob("*") if (p / "session.json").is_file())
     listing = "\n".join(f"  {name}" for name in available) or "  (aucune)"
     return f"Session introuvable : {session}\nSessions disponibles :\n{listing}"

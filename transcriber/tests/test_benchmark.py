@@ -14,6 +14,7 @@ from scribe_transcriber.benchmark import (
     word_error_rate,
 )
 from scribe_transcriber.config import Settings
+from scribe_transcriber.storage import load_session, mark_published, purge_audio
 
 
 def test_normalize_ignores_case_and_punctuation() -> None:
@@ -74,6 +75,22 @@ def test_unknown_session_lists_available_ones(
     assert "Session introuvable : NOM_DE_LA_SESSION" in message
     assert "2026-12-18_20-07-12_42" in message
     assert check_source(settings, "2026-12-18_20-07-12_42", None, reference) is None
+
+
+def test_published_session_without_audio_is_explained(
+    tmp_path: Path, settings: Settings, make_session: Callable[..., Path]
+) -> None:
+    directory = make_session("2026-12-18_20-07-12_42")
+    purge_audio(load_session(directory))
+    mark_published(load_session(directory))
+    reference = tmp_path / "texte.txt"
+    reference.write_text("Bonjour.", encoding="utf-8")
+
+    message = check_source(settings, "2026-12-18_20-07-12_42", None, reference)
+
+    assert message is not None
+    assert "aucun fichier audio" in message
+    assert "publiée" in message
 
 
 def test_missing_reference_is_reported(tmp_path: Path, settings: Settings) -> None:
