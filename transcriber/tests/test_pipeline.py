@@ -195,3 +195,22 @@ def test_progress_is_logged_every_30_seconds_and_at_the_end(
         "… 2 / 3 prises de parole transcrites (35 s écoulées)",
         "… 3 / 3 prises de parole transcrites (50 s écoulées)",
     ]
+
+
+def test_final_progress_is_not_logged_twice(
+    make_session: Callable[..., Path], caplog: pytest.LogCaptureFixture
+) -> None:
+    # Le dernier lot dépasse justement les 30 secondes : une seule ligne finale
+    directory = make_session(segments={"111": [0], "222": [5]})
+    segments = list_segments(load_session(directory))
+    ticks = iter([0, 10, 45])
+
+    with caplog.at_level(logging.INFO, logger="scribe_transcriber.pipeline"):
+        transcribe_segments(
+            segments, FakeTranscriber(), audio_loader=fake_loader, clock=lambda: next(ticks)
+        )
+
+    progress = [
+        r.getMessage() for r in caplog.records if "prises de parole transcrites" in r.message
+    ]
+    assert progress == ["… 2 / 2 prises de parole transcrites (45 s écoulées)"]

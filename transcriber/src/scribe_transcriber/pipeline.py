@@ -57,7 +57,7 @@ def transcribe_segments(
     ``audio_loader`` et ``clock`` sont injectables pour les tests.
     """
     pieces_by_segment: dict[AudioSegment, list[TimedText]] = {}
-    done = 0
+    done = reported = 0
     started = last_report = clock()
 
     for batch in build_batches(segments, audio_loader):
@@ -94,9 +94,11 @@ def transcribe_segments(
         now = clock()
         if now - last_report >= _PROGRESS_INTERVAL_S:
             _log_progress(done, len(segments), now - started)
-            last_report = now
+            last_report, reported = now, done
 
-    _log_progress(done, len(segments), clock() - started)
+    # Ligne finale, sauf si le dernier lot vient déjà d'être annoncé
+    if done != reported or done == 0:
+        _log_progress(done, len(segments), clock() - started)
     return list(pieces_by_segment.items())
 
 

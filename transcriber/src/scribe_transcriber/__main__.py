@@ -45,6 +45,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.verbose:
         # Détail pour notre code seulement : les bibliothèques restent discrètes
         logging.getLogger("scribe_transcriber").setLevel(logging.DEBUG)
+    # Chaque requête vers Hugging Face (vérification du modèle en cache) est journalisée
+    # en INFO par la bibliothèque HTTP : sans intérêt ici, on ne garde que les problèmes
+    for noisy in ("httpx", "httpx2", "httpcore", "huggingface_hub"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
 
     try:
         return run(args)
