@@ -1,0 +1,22 @@
+{
+  "name": "scribe-recorder",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Le Scribe : enregistre un salon vocal Discord, un fichier audio par prise de parole",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test",
+    "check": "for f in src/*.js; do node --check \"$f\" || exit 1; done",
+    "deps": "node -e \"import('@discordjs/voice').then(v => console.log(v.generateDependencyReport()))\""
+  },
+  "dependencies": {
+    "@discordjs/voice": "^0.19.2",
+    "discord.js": "^14.28.1"
+  }
+}
