@@ -27,16 +27,24 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         action="store_true",
         help="écrire transcript.md sans publier (le passage suivant le publiera)",
     )
-    parser.add_argument("-v", "--verbose", action="store_true", help="journaux détaillés")
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="affiche chaque lot et chaque phrase dès qu'elle est reconnue",
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
+        level=logging.INFO,
         format="%(asctime)s %(levelname)-7s %(name)s : %(message)s",
     )
+    if args.verbose:
+        # Détail pour notre code seulement : les bibliothèques restent discrètes
+        logging.getLogger("scribe_transcriber").setLevel(logging.DEBUG)
 
     try:
         settings = Settings.from_env()

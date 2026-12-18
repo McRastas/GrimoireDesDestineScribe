@@ -61,6 +61,12 @@ def transcribe_segments(
     started = last_report = clock()
 
     for batch in build_batches(segments, audio_loader):
+        logger.debug(
+            "Lot de %s : %d prises de parole, %.0f s d'audio",
+            batch.speaker_id,
+            len(batch.placements),
+            batch.duration,
+        )
         try:
             pieces = transcriber.transcribe(batch.samples)
         except Exception:

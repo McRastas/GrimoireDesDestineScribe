@@ -109,9 +109,14 @@ class WhisperTranscriber:
             # de répétition, fréquentes sur de la parole découpée
             condition_on_previous_text=False,
         )
-        # « segments » est un générateur : la transcription a lieu pendant cette boucle
-        return [
-            TimedText(start=segment.start, end=segment.end, text=segment.text.strip())
-            for segment in segments
-            if segment.text.strip()
-        ]
+        # « segments » est un générateur : la transcription a lieu pendant cette boucle,
+        # phrase par phrase. Avec -v, chaque phrase s'affiche dès qu'elle est reconnue.
+        duration = len(audio) / SAMPLE_RATE
+        pieces: list[TimedText] = []
+        for segment in segments:
+            text = segment.text.strip()
+            if not text:
+                continue
+            logger.debug("  %5.0f / %.0f s : %s", segment.end, duration, text)
+            pieces.append(TimedText(start=segment.start, end=segment.end, text=text))
+        return pieces
