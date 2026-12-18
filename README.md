@@ -161,6 +161,17 @@ Résultat : temps de calcul, rapport calcul / durée audio, mémoire maximale et
 d'erreur par mot de chaque modèle. Le texte obtenu par chacun est écrit dans
 `data/benchmark-<modèle>.txt`.
 
+À partir de 3 modèles, une ligne « vote » s'ajoute : pour chaque mot, on garde celui
+qu'une majorité de modèles a entendu (le premier de `--models` tranche les égalités). Son
+temps de calcul est la somme de ceux des modèles. Le vote se calcule aussi après coup, en
+quelques secondes, sur des transcriptions déjà faites :
+
+```bash
+docker compose run --rm --entrypoint python transcriber -m scribe_transcriber.vote \
+  --reference /data/texte.txt \
+  /data/benchmark-large-v3-turbo.txt /data/benchmark-fr-distil-dec4.txt /data/benchmark-small.txt
+```
+
 Modèles affinés pour le français (format faster-whisper dans un sous-dossier
 `ctranslate2`), à télécharger une fois puis à désigner par leur chemin :
 

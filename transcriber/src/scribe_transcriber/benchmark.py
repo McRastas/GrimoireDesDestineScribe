@@ -16,7 +16,6 @@ et elle est entièrement rendue au système avant le modèle suivant.
 import argparse
 import json
 import logging
-import re
 import resource
 import subprocess
 import sys
@@ -28,38 +27,14 @@ from pathlib import Path
 
 from .config import ConfigError, Settings
 from .loudness import LevelingLoader
+from .metrics import normalize_words, word_error_rate
 from .models import AudioSegment
 from .pipeline import transcribe_segments
 from .storage import PUBLISHED_MARKER, list_segments, load_session, sessions_root
 from .transcribe import SAMPLE_RATE, WhisperTranscriber, load_audio
+from .vote import vote
 
 logger = logging.getLogger("scribe_transcriber.benchmark")
-
-_WORDS = re.compile(r"\w+")
-
-
-def normalize_words(text: str) -> list[str]:
-    """Mots en minuscules, sans ponctuation : la comparaison porte sur ce qui a été dit."""
-    return _WORDS.findall(text.lower())
-
-
-def word_error_rate(reference: str, hypothesis: str) -> float:
-    """Distance d'édition en mots (insertions, suppressions, substitutions) divisée par
-    le nombre de mots de la référence. Calcul classique par programmation dynamique."""
-    ref, hyp = normalize_words(reference), normalize_words(hypothesis)
-    if not ref:
-        return 0.0 if not hyp else 1.0
-    previous = list(range(len(hyp) + 1))
-    for i, ref_word in enumerate(ref, start=1):
-        current = [i] + [0] * len(hyp)
-        for j, hyp_word in enumerate(hyp, start=1):
-            current[j] = min(
-                previous[j] + 1,  # mot de la référence absent de la transcription
-                current[j - 1] + 1,  # mot en trop dans la transcription
-                previous[j - 1] + (ref_word != hyp_word),  # mot remplacé (ou identique)
-            )
-        previous = current
-    return previous[-1] / len(ref)
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,9 +189,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             output,
         )
 
+    if len(results) >= 3:
+        results.append(vote_result(results))
+        voted_path = settings.data_dir / "benchmark-vote.txt"
+        voted_path.write_text(results[-1].text + "\n", encoding="utf-8")
+
     print()
     print(format_table(results, audio_seconds, reference))
     return 0 if results else 1
+
+
+def vote_result(results: Sequence[BenchmarkResult]) -> BenchmarkResult:
+    """Ligne « vote » : le premier modèle de --models tranche les égalités. Son temps de
+    calcul est la somme de ceux des modèles, puisqu'il faut tous les faire tourner."""
+    return BenchmarkResult(
+        model=f"vote ({len(results)} modèles)",
+        seconds=sum(r.seconds for r in results),
+        peak_mb=max(r.peak_mb for r in results),
+        text=vote([r.text for r in results]),
+    )
 
 
 if __name__ == "__main__":
