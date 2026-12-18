@@ -69,6 +69,22 @@ class BenchmarkResult:
     text: str
 
 
+def check_source(
+    settings: Settings, session: str | None, audio: Path | None, reference: Path
+) -> str | None:
+    """Message d'erreur lisible si une entrée manque, sinon None."""
+    if not reference.is_file():
+        return f"Texte de référence introuvable : {reference}"
+    if audio is not None:
+        return None if audio.is_file() else f"Fichier audio introuvable : {audio}"
+    root = sessions_root(settings.data_dir)
+    if session and (root / session / "session.json").is_file():
+        return None
+    available = sorted(p.name for p in root.glob("*") if (p / "session.json").is_file())
+    listing = "\n".join(f"  {name}" for name in available) or "  (aucune)"
+    return f"Session introuvable : {session}\nSessions disponibles :\n{listing}"
+
+
 def segments_for(settings: Settings, session: str | None, audio: Path | None) -> list[AudioSegment]:
     if audio is not None:
         return [AudioSegment("lecture", audio, datetime.now(UTC))]
@@ -150,6 +166,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         settings = Settings.from_env()
     except ConfigError as exc:
         logger.error("Configuration invalide : %s", exc)
+        return 2
+    problem = check_source(settings, args.session, args.audio, args.reference)
+    if problem:
+        logger.error(problem)
         return 2
     segments = segments_for(settings, args.session, args.audio)
 

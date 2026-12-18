@@ -1,4 +1,5 @@
 import argparse
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -7,10 +8,12 @@ from scribe_transcriber.benchmark import (
     BenchmarkResult,
     _short_name,
     _worker_command,
+    check_source,
     format_table,
     normalize_words,
     word_error_rate,
 )
+from scribe_transcriber.config import Settings
 
 
 def test_normalize_ignores_case_and_punctuation() -> None:
@@ -56,6 +59,27 @@ def test_table_is_sorted_by_error_rate() -> None:
     assert rows[0].startswith("large-v3-turbo")
     assert "0.0%" in rows[0]
     assert "0.50x" in rows[1]  # 60 s de calcul pour 120 s d'audio
+
+
+def test_unknown_session_lists_available_ones(
+    tmp_path: Path, settings: Settings, make_session: Callable[..., Path]
+) -> None:
+    make_session("2026-12-18_20-07-12_42")
+    reference = tmp_path / "texte.txt"
+    reference.write_text("Bonjour.", encoding="utf-8")
+
+    message = check_source(settings, "NOM_DE_LA_SESSION", None, reference)
+
+    assert message is not None
+    assert "Session introuvable : NOM_DE_LA_SESSION" in message
+    assert "2026-12-18_20-07-12_42" in message
+    assert check_source(settings, "2026-12-18_20-07-12_42", None, reference) is None
+
+
+def test_missing_reference_is_reported(tmp_path: Path, settings: Settings) -> None:
+    message = check_source(settings, "s", None, tmp_path / "absent.txt")
+    assert message is not None
+    assert "Texte de référence introuvable" in message
 
 
 def test_worker_command_keeps_the_source() -> None:
