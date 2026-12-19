@@ -15,10 +15,12 @@ from pathlib import Path
 from .config import ConfigError, Settings
 from .render import format_duration
 from .storage import (
+    SESSION_FILE,
     ArchiveError,
     SessionFormatError,
     archive_session,
     archives_root,
+    has_audio,
     load_session,
     sessions_root,
 )
@@ -28,6 +30,14 @@ logger = logging.getLogger("scribe_transcriber.archive")
 
 def _size_mb(directory: Path) -> float:
     return sum(f.stat().st_size for f in directory.rglob("*") if f.is_file()) / 1_000_000
+
+
+def sessions_with_audio(data_dir: Path) -> list[str]:
+    """Sessions de ``sessions/`` qui ont encore leur audio : celles qu'on peut conserver."""
+    root = sessions_root(data_dir)
+    if not root.is_dir():
+        return []
+    return sorted(p.name for p in root.iterdir() if (p / SESSION_FILE).is_file() and has_audio(p))
 
 
 def list_archives(data_dir: Path) -> list[str]:
@@ -73,7 +83,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     failures = 0
     for name in args.sessions:
+        if not name.strip():
+            failures += 1
+            logger.error("Nom de session vide : la variable $SESSION est-elle bien définie ?")
+            continue
         directory = sessions_root(settings.data_dir) / name
+        if not (directory / SESSION_FILE).is_file():
+            failures += 1
+            logger.error("%s : session introuvable dans sessions/", name)
+            continue
         try:
             target = archive_session(load_session(directory), settings.data_dir, move_audio=False)
         except (ArchiveError, SessionFormatError) as exc:
@@ -81,6 +99,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             logger.error("%s : %s", name, exc)
             continue
         logger.info("%s conservée dans %s (%.0f Mo)", name, target, _size_mb(target))
+
+    if failures:
+        available = sessions_with_audio(settings.data_dir)
+        logger.info(
+            "\nSessions qui ont encore leur audio :\n%s",
+            "\n".join(f"  {name}" for name in available) or "  (aucune)",
+        )
     return 1 if failures else 0
 
 

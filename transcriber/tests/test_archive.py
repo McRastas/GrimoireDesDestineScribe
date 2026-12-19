@@ -152,3 +152,24 @@ def test_archive_command(
     listing = capsys.readouterr().out
     assert directory.name in listing
     assert "Gaetan, Lyra" in listing
+
+
+def test_empty_or_unknown_name_lists_sessions_with_audio(
+    settings: Settings,
+    make_session: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv("SCRIBE_DATA_DIR", str(settings.data_dir))
+    with_audio = make_session("2026-12-18_23-00-00_42")
+    without_audio = make_session("2026-12-18_19-00-00_42")
+    for f in without_audio.glob("audio/*/*.ogg"):
+        f.unlink()
+
+    with caplog.at_level("INFO", logger="scribe_transcriber.archive"):
+        assert archive.main([""]) == 1  # $SESSION vide
+
+    messages = "\n".join(r.getMessage() for r in caplog.records)
+    assert "Nom de session vide" in messages
+    assert with_audio.name in messages
+    assert without_audio.name not in messages  # plus d'audio : rien à conserver
