@@ -3,7 +3,8 @@
 import logging
 import os
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
@@ -29,11 +30,49 @@ BASE_PROMPT = (
 )
 
 
-def build_initial_prompt(glossary: Sequence[str]) -> str:
-    """Phrase d'amorce, suivie du glossaire pour l'orthographe des noms propres."""
-    if not glossary:
-        return BASE_PROMPT
-    return f"{BASE_PROMPT} Noms utilisés : {', '.join(glossary)}."
+# faster-whisper ne garde que les 223 DERNIERS jetons du texte d'amorce (la moitié du
+# contexte du décodeur, 448, moins un) : un texte plus long perd son début, phrase
+# d'amorce comprise. On construit donc un texte qui tient dans cette limite.
+PROMPT_MAX_TOKENS = 448 // 2 - 1
+
+
+def unique_terms(glossary: Sequence[str]) -> list[str]:
+    """Termes sans doublons (sans tenir compte des majuscules), dans l'ordre du fichier."""
+    seen: set[str] = set()
+    terms = []
+    for term in (t.strip() for t in glossary):
+        if term and term.casefold() not in seen:
+            seen.add(term.casefold())
+            terms.append(term)
+    return terms
+
+
+def _compose_prompt(terms: Sequence[str]) -> str:
+    return f"{BASE_PROMPT} Noms utilisés : {', '.join(terms)}." if terms else BASE_PROMPT
+
+
+def build_initial_prompt(
+    glossary: Sequence[str], fits: Callable[[str], bool] = lambda _prompt: True
+) -> tuple[str, list[str]]:
+    """Phrase d'amorce suivie des PREMIERS termes du glossaire, tant que ``fits`` l'accepte.
+
+    L'ordre du fichier fait donc office de priorité : les noms les plus fréquents en haut.
+    Renvoie le texte d'amorce et les termes retenus.
+    """
+    used: list[str] = []
+    for term in unique_terms(glossary):
+        if not fits(_compose_prompt([*used, term])):
+            break
+        used.append(term)
+    return _compose_prompt(used), used
+
+
+@dataclass(frozen=True, slots=True)
+class GlossaryReport:
+    prompt: str
+    tokens: int
+    used: list[str]
+    ignored: list[str]
 
 
 def load_audio(path: Path) -> np.ndarray:
@@ -82,8 +121,11 @@ class WhisperTranscriber:
         self._threads = threads
         self._beam_size = beam_size
         self._language = language
-        # Le « prompt initial » oriente Whisper vers la ponctuation et l'orthographe des noms
-        self._initial_prompt = build_initial_prompt(glossary)
+        self._glossary = tuple(glossary)
+        # Le texte d'amorce oriente Whisper vers la ponctuation et l'orthographe des noms.
+        # Il est construit au chargement du modèle, dont le compteur de jetons fixe sa taille.
+        self._initial_prompt = BASE_PROMPT
+        self._glossary_report: GlossaryReport | None = None
         self._model: WhisperModel | None = None
 
     @classmethod
@@ -127,7 +169,45 @@ class WhisperTranscriber:
                     f"Impossible de charger le modèle Whisper {self._model_name!r} : {exc}{hint}"
                 ) from exc
             logger.info("Modèle chargé en %.0f s", time.monotonic() - started)
+            self._prepare_prompt()
         return self._model
+
+    def _count_tokens(self, text: str) -> int:
+        """Jetons du texte d'amorce, comptés comme faster-whisper le fera (espace initial)."""
+        tokenizer = getattr(self._model, "hf_tokenizer", None)
+        if tokenizer is None:  # version de faster-whisper inattendue : estimation prudente
+            return len(text) // 2
+        return len(tokenizer.encode(" " + text.strip(), add_special_tokens=False).ids)
+
+    def _prepare_prompt(self) -> None:
+        prompt, used = build_initial_prompt(
+            self._glossary, fits=lambda text: self._count_tokens(text) <= PROMPT_MAX_TOKENS
+        )
+        terms = unique_terms(self._glossary)
+        report = GlossaryReport(
+            prompt=prompt,
+            tokens=self._count_tokens(prompt),
+            used=used,
+            ignored=terms[len(used) :],
+        )
+        self._initial_prompt, self._glossary_report = prompt, report
+        if report.ignored:
+            logger.info(
+                "Glossaire : %d termes sur %d utilisés (limite de Whisper : %d jetons). "
+                "Ignorés à partir de « %s » : mettre les noms les plus fréquents en haut.",
+                len(report.used),
+                len(terms),
+                PROMPT_MAX_TOKENS,
+                report.ignored[0],
+            )
+        elif terms:
+            logger.info("Glossaire : %d termes, tous utilisés.", len(terms))
+
+    def glossary_report(self) -> GlossaryReport:
+        """Ce que Whisper retiendra du glossaire (charge le modèle si besoin)."""
+        self._load_model()
+        assert self._glossary_report is not None
+        return self._glossary_report
 
     def transcribe(self, audio: np.ndarray) -> list[TimedText]:
         model = self._load_model()

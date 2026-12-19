@@ -59,11 +59,32 @@ Optionnel mais très utile : un glossaire des noms propres de la campagne dans
 l'utilise pour mieux orthographier les lieux et les personnages.
 
 ```text
+# Personnages joueurs
+Tharaxus
+Harmo
 # Lieux
-Faerûn
 Luskan
-# Personnages
-Drizzt Do'Urden
+Padhiver
+```
+
+**Whisper n'en lit qu'une quarantaine de noms** : son texte d'amorce est limité à 223 jetons
+(un nom inventé en coûte 3 à 6). Le transcripteur prend donc **les premiers termes du
+fichier**, autant qu'il en tient, et le journal indique à partir de quel terme le reste est
+ignoré. Pour en tirer le meilleur :
+
+- en haut, les noms les plus prononcés à la table pendant la campagne en cours ;
+- un seul exemplaire de chaque mot : « Lift », « Corlyn » et « Sang-de-Feu » suffisent, inutile
+  d'ajouter « Lift Corlyn » ou « Lift Sang de Feu » ;
+- seulement des noms inventés ou rares : Whisper connaît déjà « Quartier », « Temple » ou
+  « Garde » ; « Temple de Sune » se réduit à « Sune » ;
+- la version anglaise d'un nom seulement si la table l'utilise ;
+- pas de mots courts qui sont aussi des mots courants (« Nos », « Dan »), que Whisper
+  risquerait de mettre partout.
+
+Pour vérifier ce que Whisper retiendra (charge le modèle, une quinzaine de secondes) :
+
+```bash
+docker compose run --rm --entrypoint python transcriber -m scribe_transcriber.glossary
 ```
 
 ### 3. Lancer
