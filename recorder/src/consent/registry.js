@@ -6,6 +6,12 @@
  * pas accord. Chaque changement est daté dans un historique, qui sert de preuve que
  * l'accord a bien été recueilli, et quand.
  *
+ * Qui s'en sert :
+ * - recording/session.js demande, à chaque prise de parole, si le joueur est d'accord ;
+ * - commands/ enregistre les réponses (boutons, /ecoute-accord, lancement de l'écoute) ;
+ * - le transcripteur relit le fichier la nuit (transcriber/.../storage/consents.py) :
+ *   le dernier choix s'applique aussi aux parties pas encore publiées.
+ *
  *   {
  *     "schema_version": 1,
  *     "users": {

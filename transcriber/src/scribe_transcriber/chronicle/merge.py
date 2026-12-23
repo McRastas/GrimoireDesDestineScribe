@@ -4,7 +4,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from datetime import timedelta
 
-from .models import AudioSegment, SessionInfo, TimedText, Utterance
+from ..models import AudioSegment, SessionInfo, TimedText, Utterance
 
 
 def build_utterances(

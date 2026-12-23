@@ -27,8 +27,13 @@ dev = [
     "ruff>=0.15",
 ]
 
+# Une commande par ligne : pip crée un petit programme du même nom (voir commands/__init__.py)
 [project.scripts]
-scribe-transcriber = "scribe_transcriber.__main__:main"
+scribe-transcriber = "scribe_transcriber.commands.nightly:main"
+scribe-archive = "scribe_transcriber.commands.archive:main"
+scribe-glossary = "scribe_transcriber.commands.glossary:main"
+scribe-benchmark = "scribe_transcriber.commands.benchmark:main"
+scribe-vote = "scribe_transcriber.commands.vote:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/scribe_transcriber"]

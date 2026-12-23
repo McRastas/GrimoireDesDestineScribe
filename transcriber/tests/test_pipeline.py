@@ -8,17 +8,16 @@ import numpy as np
 import pytest
 
 from fakes import FakePublisher, FakeTranscriber, fake_loader
+from scribe_transcriber.chronicle import PublishError
 from scribe_transcriber.config import Settings
 from scribe_transcriber.models import TimedText
-from scribe_transcriber.pipeline import (
+from scribe_transcriber.pipeline import process_pending, process_session
+from scribe_transcriber.storage import list_segments, load_session
+from scribe_transcriber.transcription import (
+    ModelLoadError,
     TranscriptionFailedError,
-    process_pending,
-    process_session,
     transcribe_segments,
 )
-from scribe_transcriber.publish import PublishError
-from scribe_transcriber.storage import list_segments, load_session
-from scribe_transcriber.transcribe import ModelLoadError
 
 
 def test_each_sentence_goes_back_to_its_own_segment(make_session: Callable[..., Path]) -> None:
@@ -75,7 +74,7 @@ def test_volume_leveling_is_applied_and_logged(
     def quiet_loader(path: Path) -> np.ndarray:
         return fake_loader(path) * 0.05  # micro très faible : environ -26 à -32 dB
 
-    with caplog.at_level(logging.INFO, logger="scribe_transcriber.pipeline"):
+    with caplog.at_level(logging.INFO, logger="scribe_transcriber"):
         process_session(
             make_session(),
             settings=replace(settings, normalize_volume=True),
@@ -271,7 +270,7 @@ def test_progress_is_logged_every_30_seconds_and_at_the_end(
     segments = list_segments(load_session(directory))
     ticks = iter([0, 10, 35, 40, 50])  # départ, après chaque lot, puis la fin
 
-    with caplog.at_level(logging.INFO, logger="scribe_transcriber.pipeline"):
+    with caplog.at_level(logging.INFO, logger="scribe_transcriber"):
         transcribe_segments(
             segments, FakeTranscriber(), audio_loader=fake_loader, clock=lambda: next(ticks)
         )
@@ -293,7 +292,7 @@ def test_final_progress_is_not_logged_twice(
     segments = list_segments(load_session(directory))
     ticks = iter([0, 10, 45])
 
-    with caplog.at_level(logging.INFO, logger="scribe_transcriber.pipeline"):
+    with caplog.at_level(logging.INFO, logger="scribe_transcriber"):
         transcribe_segments(
             segments, FakeTranscriber(), audio_loader=fake_loader, clock=lambda: next(ticks)
         )

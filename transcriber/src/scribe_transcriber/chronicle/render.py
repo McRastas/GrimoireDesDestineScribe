@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from itertools import groupby
 from zoneinfo import ZoneInfo
 
-from .models import SessionInfo, Utterance
+from ..models import SessionInfo, Utterance
 
 _MARKDOWN_SPECIAL = re.compile(r"([\\*_~`|>#])")
 # Deux espaces en fin de ligne : retour à la ligne en Markdown, invisible dans le texte brut

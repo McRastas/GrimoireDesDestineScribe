@@ -1,7 +1,8 @@
-"""Conserver des sessions dans ``enregistrements/``, ou lister celles qui y sont.
+"""Commande ``scribe-archive`` : conserver des sessions dans ``enregistrements/``, ou
+lister celles qui y sont.
 
-    python -m scribe_transcriber.archive <session> [<session> …]   copie (l'original reste)
-    python -m scribe_transcriber.archive --list                      liste les conservées
+    scribe-archive <session> [<session> …]   copie (l'original reste)
+    scribe-archive --list                     liste les conservées
 
 Une session conservée n'est jamais traitée ni supprimée automatiquement. Elle sert à
 refaire des essais (banc d'essai, nouveaux modèles) sur de vraies parties.
@@ -12,9 +13,9 @@ import logging
 from collections.abc import Sequence
 from pathlib import Path
 
-from .config import ConfigError, Settings
-from .render import format_duration
-from .storage import (
+from ..chronicle import format_duration
+from ..config import ConfigError, Settings
+from ..storage import (
     SESSION_FILE,
     ArchiveError,
     SessionFormatError,
@@ -25,7 +26,7 @@ from .storage import (
     sessions_root,
 )
 
-logger = logging.getLogger("scribe_transcriber.archive")
+logger = logging.getLogger(__name__)
 
 
 def _size_mb(directory: Path) -> float:
@@ -62,7 +63,7 @@ def list_archives(data_dir: Path) -> list[str]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="python -m scribe_transcriber.archive",
+        prog="scribe-archive",
         description="Conserve des sessions dans enregistrements/ (copie), ou les liste.",
     )
     parser.add_argument("sessions", nargs="*", help="noms de dossiers dans sessions/")

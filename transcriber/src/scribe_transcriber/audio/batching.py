@@ -12,19 +12,16 @@ phrase est rattachée à la prise de parole d'où elle vient grâce à sa positi
 
 import bisect
 import logging
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from itertools import groupby
-from pathlib import Path
 
 import numpy as np
 
-from .models import AudioSegment
-from .transcribe import SAMPLE_RATE
+from ..models import AudioSegment
+from .loading import SAMPLE_RATE, AudioLoader
 
 logger = logging.getLogger(__name__)
-
-AudioLoader = Callable[[Path], np.ndarray]
 
 
 @dataclass(frozen=True, slots=True)

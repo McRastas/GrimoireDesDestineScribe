@@ -9,8 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
+from scribe_transcriber.audio import SAMPLE_RATE
 from scribe_transcriber.models import TimedText
-from scribe_transcriber.transcribe import SAMPLE_RATE
 
 VOICES = {"111": 0.5, "222": 0.25, "333": 0.75}
 LINES = {

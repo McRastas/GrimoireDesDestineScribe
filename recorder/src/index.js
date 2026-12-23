@@ -1,16 +1,29 @@
 /**
- * Point d'entrée de l'enregistreur du Scribe.
+ * Point d'entrée de l'enregistreur du Scribe : branche les modules sur Discord.
+ *
+ * Organisation du code, par fonctionnalité :
+ *
+ *   src/
+ *   ├── index.js       ce fichier : connexion à Discord, aiguillage des événements
+ *   ├── config.js      réglages, lus dans les variables d'environnement
+ *   ├── commands/      ce que voient les joueurs : une commande par fichier, annonce, boutons
+ *   ├── recording/     l'écoute elle-même : session, fichiers Ogg, pauses, dossier data/
+ *   └── consent/       accords des joueurs, gardés dans data/accords.json
+ *
+ * Sens des dépendances : index.js → commands/ → recording/, consent/ → config.js.
+ * recording/ ne connaît pas Discord au-delà du salon vocal, et rien n'importe commands/
+ * à part ce fichier : chaque morceau se comprend et se teste seul.
  */
 
 import { generateDependencyReport } from '@discordjs/voice';
 import { Client, DiscordAPIError, Events, GatewayIntentBits, RESTJSONErrorCodes } from 'discord.js';
 
-import { CONSENT_BUTTON_PREFIX, commandDefinitions, createCommandHandler, replyError } from './commands.js';
+import { CONSENT_BUTTON_PREFIX, commandDefinitions, createCommandHandler, replyError } from './commands/index.js';
 import { loadConfig } from './config.js';
-import { ConsentRegistry } from './consent.js';
+import { ConsentRegistry } from './consent/registry.js';
 
 const config = loadConfig();
-// Un fichier d'accords illisible arrête le démarrage (voir consent.js)
+// Un fichier d'accords illisible arrête le démarrage (voir consent/registry.js)
 const consents = await ConsentRegistry.load(config.dataDir);
 const commands = createCommandHandler(config, consents);
 
@@ -75,7 +88,7 @@ client.on(Events.InteractionCreate, (interaction) => {
   });
 });
 
-// Départ du joueur qui a lancé l'écoute (voir ownership.js), arrivées et départs dans le salon
+// Départ du joueur qui a lancé l'écoute, arrivées et départs (voir commands/voice-states.js)
 client.on(Events.VoiceStateUpdate, (oldState, newState) => {
   commands.onVoiceStateUpdate(oldState, newState);
 });

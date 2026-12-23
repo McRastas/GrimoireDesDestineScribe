@@ -3,7 +3,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from scribe_transcriber.publish import PublishError, WebhookPublisher
+from scribe_transcriber.chronicle.publish import PublishError, WebhookPublisher
 
 
 def test_webhook_payload(tmp_path: Path) -> None:

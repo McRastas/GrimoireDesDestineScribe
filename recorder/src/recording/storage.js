@@ -1,8 +1,9 @@
 /**
  * Arborescence des données partagée avec le transcripteur Python.
  * Toute modification ici doit être reportée dans
- * transcriber/src/scribe_transcriber/storage.py (voir README, « Contrat de données »).
+ * transcriber/src/scribe_transcriber/storage/layout.py (voir README, « Contrat de données »).
  *
+ *   <dataDir>/accords.json             choix des joueurs (voir consent/registry.js)
  *   <dataDir>/sessions/<sessionId>/
  *     audio/<userId>/<débutEnMs>.ogg   une prise de parole
  *     session.json                     écrit à la fin : la session est prête à transcrire

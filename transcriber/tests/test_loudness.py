@@ -3,7 +3,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from scribe_transcriber.loudness import (
+from scribe_transcriber.audio import SAMPLE_RATE
+from scribe_transcriber.audio.loudness import (
     MAX_GAIN_DB,
     PEAK_LIMIT,
     TARGET_DBFS,
@@ -11,7 +12,6 @@ from scribe_transcriber.loudness import (
     normalize_loudness,
     speech_level_dbfs,
 )
-from scribe_transcriber.transcribe import SAMPLE_RATE
 
 
 def tone(level_dbfs: float, seconds: float = 1.0) -> np.ndarray:

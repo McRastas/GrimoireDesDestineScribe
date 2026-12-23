@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 from fakes import FakePublisher, FakeTranscriber, fake_loader
-from scribe_transcriber import archive
-from scribe_transcriber.benchmark import check_source, segments_for
+from scribe_transcriber.bench import check_source, segments_for
+from scribe_transcriber.commands import archive
 from scribe_transcriber.config import Settings
 from scribe_transcriber.pipeline import process_session
 from scribe_transcriber.storage import (
@@ -222,7 +222,7 @@ def test_empty_or_unknown_name_lists_sessions_with_audio(
     for f in without_audio.glob("audio/*/*.ogg"):
         f.unlink()
 
-    with caplog.at_level("INFO", logger="scribe_transcriber.archive"):
+    with caplog.at_level("INFO", logger="scribe_transcriber"):
         assert archive.main([""]) == 1  # $SESSION vide
 
     messages = "\n".join(r.getMessage() for r in caplog.records)

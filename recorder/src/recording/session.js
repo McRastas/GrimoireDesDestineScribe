@@ -4,8 +4,12 @@
  *
  * Discord envoie un flux séparé par utilisateur : savoir qui parle est donc
  * gratuit et fiable, sans aucune analyse de la voix. Seuls les joueurs qui ont
- * donné leur accord sont enregistrés (voir consent.js) : le flux des autres
- * n'est jamais écrit sur le disque.
+ * donné leur accord sont enregistrés (voir consent/registry.js) : le flux des
+ * autres n'est jamais écrit sur le disque.
+ *
+ * Ce dossier (recording/) ne connaît pas les commandes Discord : il reçoit un salon
+ * et des accords, et écrit des fichiers. Les messages aux joueurs sont l'affaire de
+ * commands/.
  */
 
 import { createWriteStream } from 'node:fs';
@@ -61,7 +65,7 @@ const INACTIVITY_CHECK_MS = 60_000;
  * @property {string} startedByName  son pseudo sur le serveur, pour les messages
  * @property {boolean} [keepAudio]  conserver l'audio après la transcription (enregistrements/)
  * @property {ConsentChecker} consents  accords des joueurs, consultés à chaque prise de parole
- * @property {import('./config.js').Config} config
+ * @property {import('../config.js').Config} config
  * @property {(session: RecordingSession, summary: SessionSummary) => Promise<void> | void} onEnd
  * @property {(channel: import('discord.js').VoiceBasedChannel) => Promise<import('@discordjs/voice').VoiceConnection>} [connect]
  *   connexion au salon, remplaçable dans les tests

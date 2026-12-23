@@ -1,6 +1,6 @@
-"""Vérifie ce que Whisper retiendra réellement du glossaire.
+"""Commande ``scribe-glossary`` : vérifie ce que Whisper retiendra réellement du glossaire.
 
-    python -m scribe_transcriber.glossary
+    scribe-glossary
 
 Whisper n'accepte qu'un texte d'amorce de 223 jetons : seuls les premiers termes du
 fichier sont utilisés. Cette commande charge le modèle configuré (une quinzaine de
@@ -11,10 +11,10 @@ import logging
 import sys
 from collections.abc import Sequence
 
-from .config import ConfigError, Settings
-from .transcribe import PROMPT_MAX_TOKENS, ModelLoadError, WhisperTranscriber
+from ..config import ConfigError, Settings
+from ..transcription import PROMPT_MAX_TOKENS, ModelLoadError, WhisperTranscriber
 
-logger = logging.getLogger("scribe_transcriber.glossary")
+logger = logging.getLogger(__name__)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

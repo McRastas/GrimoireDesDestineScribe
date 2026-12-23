@@ -15,8 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .batching import AudioLoader
-from .transcribe import SAMPLE_RATE
+from .loading import SAMPLE_RATE, AudioLoader
 
 logger = logging.getLogger(__name__)
 

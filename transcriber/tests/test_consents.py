@@ -10,17 +10,15 @@ import pytest
 
 from fakes import FakePublisher, FakeTranscriber, fake_loader
 from scribe_transcriber.config import Settings
-from scribe_transcriber.consents import (
-    CONSENT_FILE,
-    ConsentFormatError,
-    Consents,
-    load_consents,
-)
 from scribe_transcriber.models import TimedText
 from scribe_transcriber.pipeline import process_pending, process_session
 from scribe_transcriber.storage import (
+    CONSENT_FILE,
+    ConsentFormatError,
+    Consents,
     apply_latest_choices,
     archives_root,
+    load_consents,
     load_session,
     purge_refused_audio,
 )

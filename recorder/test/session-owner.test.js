@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 
-import { RecordingSession } from '../src/session.js';
+import { RecordingSession } from '../src/recording/session.js';
 
 beforeEach(() => mock.timers.enable({ apis: ['setTimeout'] }));
 afterEach(() => mock.timers.reset());
@@ -12,7 +12,7 @@ afterEach(() => mock.timers.reset());
 /** Session réelle, sans connexion Discord (start() n'est pas appelé). */
 async function makeSession() {
   const dataDir = await mkdtemp(path.join(tmpdir(), 'scribe-'));
-  /** @type {(summary: import('../src/session.js').SessionSummary) => void} */
+  /** @type {(summary: import('../src/recording/session.js').SessionSummary) => void} */
   let resolveEnd = () => {};
   const ended = new Promise((resolve) => (resolveEnd = resolve));
   const session = new RecordingSession({

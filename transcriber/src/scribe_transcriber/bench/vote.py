@@ -12,15 +12,13 @@ Le vote ne corrige que les erreurs que les modèles ne partagent pas : s'ils but
 sur le même nom propre, il ne change rien. Le texte obtenu est en minuscules et sans
 ponctuation : c'est un outil de mesure, pas de rédaction.
 
-    python -m scribe_transcriber.vote --reference texte.txt turbo.txt fr.txt small.txt
+Ce fichier contient le vote ; la commande ``scribe-vote`` est dans ``commands/vote.py``.
 """
 
-import argparse
 from collections import Counter
 from collections.abc import Sequence
-from pathlib import Path
 
-from .metrics import align_words, normalize_words, word_error_rate
+from .metrics import align_words, normalize_words
 
 _NOTHING = ""  # vote pour « pas de mot ici »
 
@@ -69,38 +67,3 @@ def _inserted_words(votes: Counter[tuple[str, ...]], voters: int) -> tuple[str, 
     """Des mots ne sont ajoutés que si une majorité stricte de modèles les a entendus."""
     words, count = votes.most_common(1)[0]
     return words if words and count > voters / 2 else ()
-
-
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="python -m scribe_transcriber.vote",
-        description="Vote mot à mot entre plusieurs transcriptions, comparé au texte lu.",
-    )
-    parser.add_argument("--reference", type=Path, required=True, help="texte lu, en .txt")
-    parser.add_argument(
-        "transcriptions",
-        type=Path,
-        nargs="+",
-        help="un fichier par modèle ; le premier tranche les égalités",
-    )
-    parser.add_argument("--output", type=Path, help="où écrire le texte issu du vote")
-    args = parser.parse_args(argv)
-
-    reference = args.reference.read_text(encoding="utf-8")
-    texts = [path.read_text(encoding="utf-8") for path in args.transcriptions]
-    voted = vote(texts)
-
-    rows = [(path.stem, text) for path, text in zip(args.transcriptions, texts, strict=True)]
-    rows.append((f"vote ({len(texts)} modèles)", voted))
-    width = max(len(name) for name, _ in rows)
-    print(f"Référence : {len(normalize_words(reference))} mots\n")
-    for name, text in sorted(rows, key=lambda row: word_error_rate(reference, row[1])):
-        print(f"{name:<{width}}  {word_error_rate(reference, text):6.1%} d'erreurs")
-    if args.output:
-        args.output.write_text(voted + "\n", encoding="utf-8")
-        print(f"\nTexte du vote écrit dans {args.output}")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

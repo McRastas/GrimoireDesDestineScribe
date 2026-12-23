@@ -1,0 +1,78 @@
+"""Tout ce qui touche au dossier ``data/``, partagé avec l'enregistreur.
+
+Le paquet est découpé par sujet :
+
+- ``layout``   : plan du dossier (noms des sous-dossiers et des fichiers) ;
+- ``sessions`` : lire et écrire une session (``session.json``, audio, chronique) ;
+- ``archives`` : conserver des sessions dans ``enregistrements/`` ;
+- ``consents`` : choix des joueurs (``accords.json``) et leur application.
+
+Le reste du programme importe depuis ``scribe_transcriber.storage``, sans savoir dans quel
+fichier se trouve chaque fonction : c'est une « façade ». On peut ainsi réorganiser
+l'intérieur du paquet sans toucher au code qui s'en sert. À l'intérieur du paquet, en
+revanche, chaque fichier importe directement ses voisins (``from .layout import …``) :
+passer par la façade créerait des imports circulaires.
+"""
+
+from .archives import ArchiveError, archive_session, audio_users_to_keep
+from .consents import (
+    ConsentFormatError,
+    Consents,
+    apply_latest_choices,
+    load_consents,
+    purge_refused_audio,
+)
+from .layout import (
+    AUDIO_DIRNAME,
+    CONSENT_FILE,
+    PUBLISHED_MARKER,
+    SESSION_FILE,
+    TRANSCRIPT_FILE,
+    archives_root,
+    audio_user_dirs,
+    find_session_dir,
+    has_audio,
+    sessions_root,
+)
+from .sessions import (
+    SessionFormatError,
+    find_pending_sessions,
+    list_segments,
+    load_session,
+    mark_published,
+    purge_audio,
+    transcript_path,
+    update_session_file,
+    write_transcript,
+)
+
+# Liste explicite de ce que le paquet offre : c'est son « contrat » avec le reste du code
+__all__ = [
+    "AUDIO_DIRNAME",
+    "CONSENT_FILE",
+    "PUBLISHED_MARKER",
+    "SESSION_FILE",
+    "TRANSCRIPT_FILE",
+    "ArchiveError",
+    "ConsentFormatError",
+    "Consents",
+    "SessionFormatError",
+    "apply_latest_choices",
+    "archive_session",
+    "archives_root",
+    "audio_user_dirs",
+    "audio_users_to_keep",
+    "find_pending_sessions",
+    "find_session_dir",
+    "has_audio",
+    "list_segments",
+    "load_consents",
+    "load_session",
+    "mark_published",
+    "purge_audio",
+    "purge_refused_audio",
+    "sessions_root",
+    "transcript_path",
+    "update_session_file",
+    "write_transcript",
+]

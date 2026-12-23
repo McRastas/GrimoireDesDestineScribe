@@ -5,8 +5,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from scribe_transcriber.models import SessionInfo, Utterance
-from scribe_transcriber.render import (
+from scribe_transcriber.chronicle.render import (
     escape_markdown,
     format_duration,
     render_markdown,
@@ -15,6 +14,7 @@ from scribe_transcriber.render import (
     transcript_filename,
     window_start,
 )
+from scribe_transcriber.models import SessionInfo, Utterance
 
 PARIS = ZoneInfo("Europe/Paris")
 T0 = datetime(2026, 12, 18, 19, 0, tzinfo=UTC)

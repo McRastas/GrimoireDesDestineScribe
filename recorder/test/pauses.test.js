@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { PassThrough, Writable } from 'node:stream';
 import { test } from 'node:test';
 
-import { opusPacketSamples } from '../src/ogg-opus-writer.js';
+import { opusPacketSamples } from '../src/recording/ogg-opus-writer.js';
 import {
   OPUS_FRAME_MS,
   OPUS_SILENCE_FRAME,
   forwardWithPauses,
   silenceFramesForGap,
-} from '../src/pauses.js';
+} from '../src/recording/pauses.js';
 
 test('la trame de silence dure bien 20 ms', () => {
   assert.equal(opusPacketSamples(OPUS_SILENCE_FRAME), (48_000 * OPUS_FRAME_MS) / 1000);

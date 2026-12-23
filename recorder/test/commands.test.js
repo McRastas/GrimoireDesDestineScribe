@@ -1,14 +1,49 @@
 import assert from 'node:assert/strict';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 
-import {
-  CONSENT_BUTTON_PREFIX,
-  commandDefinitions,
-  consentButtons,
-  describeConsent,
-  formatAnnouncement,
-  formatDuration,
-} from '../src/commands.js';
+import { MessageFlags } from 'discord.js';
+
+import { CONSENT_BUTTON_PREFIX, consentButtons } from '../src/commands/buttons.js';
+import { commandDefinitions, createCommandHandler } from '../src/commands/index.js';
+import { describeConsent, formatAnnouncement, formatDuration } from '../src/commands/messages.js';
+import { ConsentRegistry } from '../src/consent/registry.js';
+
+/** Configuration minimale pour créer l'aiguillage des commandes */
+const CONFIG = /** @type {import('../src/config.js').Config} */ ({
+  token: '',
+  guildId: null,
+  allowedRoleId: null,
+  dataDir: '',
+  inactivityMs: 30 * 60_000,
+  segmentSilenceMs: 1000,
+  ownerGraceMs: 60_000,
+});
+
+async function handlerWithEmptyConsents() {
+  const consents = await ConsentRegistry.load(await mkdtemp(path.join(tmpdir(), 'scribe-cmd-')));
+  return { consents, handler: createCommandHandler(CONFIG, consents) };
+}
+
+/**
+ * Faux clic sur un bouton : garde la trace des réponses du Scribe.
+ * @param {string} action
+ */
+function click(action) {
+  /** @type {any[]} */
+  const replies = [];
+  const interaction = /** @type {any} */ ({
+    customId: `${CONSENT_BUTTON_PREFIX}${action}`,
+    guildId: '1',
+    user: { id: 'lyra', displayName: 'Lyra' },
+    inCachedGuild: () => false,
+    deferReply: async (/** @type {any} */ options) => replies.push({ deferred: options }),
+    editReply: async (/** @type {any} */ payload) => replies.push(payload),
+  });
+  return { interaction, replies };
+}
 
 test('/ecoute-debut propose l\'option facultative « conserver »', () => {
   const start = commandDefinitions.map((c) => c.toJSON()).find((c) => c.name === 'ecoute-debut');
@@ -81,4 +116,59 @@ test('les deux boutons de la demande ont la même couleur : aucun choix mis en a
   assert.equal(accept.custom_id, `${CONSENT_BUTTON_PREFIX}oui`);
   assert.equal(refuse.custom_id, `${CONSENT_BUTTON_PREFIX}non`);
   assert.equal(accept.style, refuse.style);
+});
+
+test('les quatre commandes sont déclarées à Discord', () => {
+  assert.deepEqual(
+    commandDefinitions.map((c) => c.toJSON().name),
+    ['ecoute-debut', 'ecoute-fin', 'ecoute-statut', 'ecoute-accord'],
+  );
+});
+
+test("/ecoute-statut sans écoute en cours répond, en privé", async () => {
+  const { handler } = await handlerWithEmptyConsents();
+  /** @type {any[]} */
+  const replies = [];
+  await handler.handle(
+    /** @type {any} */ ({
+      commandName: 'ecoute-statut',
+      guildId: '1',
+      inCachedGuild: () => true,
+      reply: async (/** @type {any} */ payload) => replies.push(payload),
+    }),
+  );
+  assert.match(replies[0].content, /Je n'écoute aucun salon/);
+  assert.equal(replies[0].flags, MessageFlags.Ephemeral);
+});
+
+test('« Je refuse » est enregistré, et la réponse reste privée', async () => {
+  const { consents, handler } = await handlerWithEmptyConsents();
+  const { interaction, replies } = click('non');
+
+  await handler.handleButton(interaction);
+
+  assert.equal(consents.get('lyra')?.record, false);
+  assert.equal(replies[0].deferred.flags, MessageFlags.Ephemeral);
+  assert.match(replies[1].content, /ignore ton micro/);
+});
+
+test("« J'accepte » puis « Garder aussi mon audio »", async () => {
+  const { consents, handler } = await handlerWithEmptyConsents();
+
+  await handler.handleButton(click('oui').interaction);
+  assert.equal(consents.allowsRecording('lyra'), true);
+  assert.equal(consents.allowsKeepingAudio('lyra'), false); // pas sans le demander
+
+  await handler.handleButton(click('audio-oui').interaction);
+  assert.equal(consents.allowsKeepingAudio('lyra'), true);
+});
+
+test("garder son audio sans avoir accepté l'enregistrement n'a pas de sens", async () => {
+  const { consents, handler } = await handlerWithEmptyConsents();
+  const { interaction, replies } = click('audio-oui');
+
+  await handler.handleButton(interaction);
+
+  assert.equal(consents.get('lyra'), undefined);
+  assert.match(replies[1].content, /Accepte d'abord/);
 });

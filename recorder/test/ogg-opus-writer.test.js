@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { buffer } from 'node:stream/consumers';
 import { test } from 'node:test';
 
-import { OggOpusWriter, oggCrc32, opusPacketSamples } from '../src/ogg-opus-writer.js';
+import { OggOpusWriter, oggCrc32, opusPacketSamples } from '../src/recording/ogg-opus-writer.js';
 
 // Trame de silence envoyée par Discord : CELT, 20 ms, une trame
 const SILENCE_FRAME = Buffer.from([0xf8, 0xff, 0xfe]);

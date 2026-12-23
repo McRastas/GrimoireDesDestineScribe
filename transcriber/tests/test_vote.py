@@ -2,9 +2,14 @@ from pathlib import Path
 
 import pytest
 
-from scribe_transcriber.benchmark import BenchmarkResult, vote_result
-from scribe_transcriber.metrics import align_words, word_error_rate
-from scribe_transcriber.vote import main, vote
+from scribe_transcriber.bench import (
+    BenchmarkResult,
+    align_words,
+    vote,
+    vote_result,
+    word_error_rate,
+)
+from scribe_transcriber.commands.vote import main
 
 
 def test_alignment_pairs_words_up() -> None:

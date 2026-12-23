@@ -5,14 +5,13 @@ from typing import Any
 import numpy as np
 import pytest
 
-from scribe_transcriber.transcribe import (
+from scribe_transcriber.transcription.prompt import (
     BASE_PROMPT,
     PROMPT_MAX_TOKENS,
-    ModelLoadError,
-    WhisperTranscriber,
     build_initial_prompt,
     unique_terms,
 )
+from scribe_transcriber.transcription.whisper import ModelLoadError, WhisperTranscriber
 
 
 def test_prompt_is_always_punctuated_even_without_glossary() -> None:
@@ -81,7 +80,7 @@ def test_long_glossary_is_cut_to_whisper_limit_and_reported(
         model_name="fr", compute_type="int8", threads=1, language="fr", glossary=glossary
     )
 
-    with caplog.at_level(logging.INFO, logger="scribe_transcriber.transcribe"):
+    with caplog.at_level(logging.INFO, logger="scribe_transcriber"):
         transcriber.transcribe(np.zeros(16_000, dtype=np.float32))
 
     sent = FakeWhisperModel.last.calls[0]["initial_prompt"]

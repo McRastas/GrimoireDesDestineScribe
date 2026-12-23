@@ -12,7 +12,7 @@
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test",
-    "check": "for f in src/*.js; do node --check \"$f\" || exit 1; done",
+    "check": "for f in src/*.js src/*/*.js; do node --check \"$f\" || exit 1; done",
     "deps": "node -e \"import('@discordjs/voice').then(v => console.log(v.generateDependencyReport()))\""
   },
   "dependencies": {

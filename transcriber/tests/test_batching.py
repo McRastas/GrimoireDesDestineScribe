@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from fakes import fake_loader
-from scribe_transcriber.batching import build_batches
+from scribe_transcriber.audio import build_batches
 from scribe_transcriber.models import AudioSegment
 
 T0 = datetime(2026, 12, 18, 19, 0, tzinfo=UTC)

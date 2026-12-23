@@ -88,7 +88,7 @@ ignoré. Pour en tirer le meilleur :
 Pour vérifier ce que Whisper retiendra (charge le modèle, une quinzaine de secondes) :
 
 ```bash
-docker compose run --rm --entrypoint python transcriber -m scribe_transcriber.glossary
+docker compose run --rm --entrypoint scribe-glossary transcriber
 ```
 
 ### 3. Lancer
@@ -267,7 +267,7 @@ Un refroidissement actif est indispensable pour garder les performances de la Pi
 3. Lancer le banc d'essai (chaque modèle tourne à part, l'un après l'autre) :
 
 ```bash
-docker compose run --rm --entrypoint python transcriber -m scribe_transcriber.benchmark \
+docker compose run --rm --entrypoint scribe-benchmark transcriber \
   --session <dossier de la session> --reference /data/texte.txt \
   --models small large-v3-turbo /models/fr-distil-dec4/ctranslate2
 ```
@@ -282,7 +282,7 @@ temps de calcul est la somme de ceux des modèles. Le vote se calcule aussi apr�
 quelques secondes, sur des transcriptions déjà faites :
 
 ```bash
-docker compose run --rm --entrypoint python transcriber -m scribe_transcriber.vote \
+docker compose run --rm --entrypoint scribe-vote transcriber \
   --reference /data/texte.txt \
   /data/benchmark-large-v3-turbo.txt /data/benchmark-fr-distil-dec4.txt /data/benchmark-small.txt
 ```
@@ -328,7 +328,7 @@ Ce qui se règle côté joueurs et dans Discord, par ordre d'importance :
 
 Pour mesurer l'effet d'un réglage : relire le même texte et relancer le banc d'essai
 (section précédente), avec et sans le réglage. Par exemple, sans mise à niveau du volume :
-`docker compose run --rm -e SCRIBE_NORMALIZE_VOLUME=false --entrypoint python transcriber -m scribe_transcriber.benchmark …`
+`docker compose run --rm -e SCRIBE_NORMALIZE_VOLUME=false --entrypoint scribe-benchmark transcriber …`
 
 ## Conserver des enregistrements
 
@@ -345,8 +345,8 @@ jamais traité ni supprimé automatiquement, et le banc d'essai y cherche aussi 
   l'original continue son traitement normal) :
 
 ```bash
-docker compose run --rm --entrypoint python transcriber -m scribe_transcriber.archive <session>
-docker compose run --rm --entrypoint python transcriber -m scribe_transcriber.archive --list
+docker compose run --rm --entrypoint scribe-archive transcriber <session>
+docker compose run --rm --entrypoint scribe-archive transcriber --list
 ```
 
 La copie après coup respecte aussi les choix : seul l'audio des joueurs qui ont accepté
@@ -383,7 +383,8 @@ pour tous les joueurs : à réserver aux essais entre personnes d'accord.
 
 ## Contrat de données
 
-Format partagé entre `recorder/src/storage.js` et `transcriber/src/scribe_transcriber/storage.py`.
+Format partagé entre `recorder/src/recording/storage.js` (et `recorder/src/consent/registry.js`
+pour `accords.json`) et `transcriber/src/scribe_transcriber/storage/`.
 Toute modification se fait des deux côtés, en augmentant `schema_version`.
 
 ```
@@ -470,6 +471,63 @@ pip install -e ".[dev]"
 pytest
 ruff check . && ruff format --check .
 ```
+
+### Organisation du code
+
+Le code est rangé **par fonctionnalité** : un dossier par sujet, pas un dossier par type de
+fichier. Pour modifier la demande d'accord, on va dans `consent/` et `commands/consent.js` ;
+pour la mise en page de la chronique, dans `chronicle/`.
+
+```
+recorder/src/                      Node.js : pendant la partie
+├── index.js                       connexion à Discord, aiguillage des événements
+├── config.js                      réglages (variables d'environnement)
+├── commands/                      ce que voient les joueurs
+│   ├── index.js                   aiguillage : une commande par fichier
+│   ├── start.js, stop.js,         /ecoute-debut, /ecoute-fin,
+│   │   status.js, consent.js      /ecoute-statut, /ecoute-accord et ses boutons
+│   ├── listening.js               écoutes en cours (une par serveur) et leur annonce
+│   ├── voice-states.js            arrivées et départs dans le salon
+│   ├── messages.js, buttons.js    textes et boutons
+├── recording/                     l'écoute elle-même
+│   ├── session.js                 une session : abonnements audio, session.json
+│   ├── ogg-opus-writer.js         emballage Ogg des paquets Opus
+│   ├── pauses.js                  silences réinsérés entre les phrases
+│   ├── ownership.js               qui peut arrêter l'écoute
+│   └── storage.js                 dossier data/sessions/
+└── consent/registry.js            accords des joueurs (data/accords.json)
+
+transcriber/src/scribe_transcriber/   Python : la nuit
+├── __main__.py                    python -m scribe_transcriber (passage de nuit)
+├── config.py, models.py           réglages, structures de données partagées
+├── pipeline.py                    enchaînement : session → chronique publiée
+├── storage/                       dossier data/ : sessions, enregistrements, accords
+├── audio/                         lecture, volume, regroupement en lots
+├── transcription/                 Whisper, texte d'amorce, nettoyage du texte
+├── chronicle/                     ordre de la conversation, Markdown, publication
+├── bench/                         mesures pour choisir un modèle
+└── commands/                      une commande par fichier (scribe-archive, scribe-vote…)
+```
+
+Les règles qui guident ce découpage :
+
+- **Les dépendances vont dans un seul sens**, des commandes vers le cœur :
+  `commands → pipeline → storage, audio, transcription, chronicle → models, config`.
+  Un module du bas ne connaît pas ceux du haut : `storage` ignore tout de Whisper,
+  `recording/` ne sait pas qu'il existe des boutons. Chaque morceau se teste seul.
+- **Une commande est une fine couche** : elle lit les arguments ou l'interaction Discord,
+  appelle le reste du code et affiche le résultat. Le travail se fait ailleurs, là où les
+  tests peuvent l'appeler directement.
+- **Chaque paquet Python a une façade** (`__init__.py`) qui liste ce qu'il offre
+  (`__all__`) : le reste du code importe `from scribe_transcriber.storage import
+  load_session` sans savoir dans quel fichier se trouve la fonction.
+- **Les dépendances sont passées en paramètre** plutôt que cachées dans des variables
+  globales : les commandes Discord reçoivent un « contexte » (réglages, accords, écoutes
+  en cours), les fonctions Python une fonction de lecture audio. Les tests y glissent
+  des faux (faux Whisper, fausse connexion vocale).
+- **Les noms des commandes ne dépendent pas des fichiers** : ils sont déclarés dans
+  `pyproject.toml` (`[project.scripts]`), on peut déplacer un fichier sans changer ce qu'on
+  tape.
 
 ## Prochaines étapes
 

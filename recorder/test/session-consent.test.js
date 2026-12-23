@@ -12,9 +12,9 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, test } from 'node:test';
 
-import { ConsentRegistry } from '../src/consent.js';
-import { OPUS_SILENCE_FRAME } from '../src/pauses.js';
-import { RecordingSession } from '../src/session.js';
+import { ConsentRegistry } from '../src/consent/registry.js';
+import { OPUS_SILENCE_FRAME } from '../src/recording/pauses.js';
+import { RecordingSession } from '../src/recording/session.js';
 
 /** Fausse connexion vocale : juste ce que la session utilise. */
 class FakeConnection extends EventEmitter {
@@ -79,7 +79,7 @@ async function startScene({ keepAudio = false } = {}) {
   await consents.set('lyra', 'Lyra', { record: false, keepAudio: false }, 'test');
 
   const connection = new FakeConnection();
-  /** @type {(summary: import('../src/session.js').SessionSummary) => void} */
+  /** @type {(summary: import('../src/recording/session.js').SessionSummary) => void} */
   let resolveEnd = () => {};
   const ended = new Promise((resolve) => (resolveEnd = resolve));
   const cache = new Map(MEMBERS.map((m) => [m.id, m]));

@@ -1,6 +1,10 @@
 import pytest
 
-from scribe_transcriber.text_cleanup import clean_text, collapse_repetitions, is_hallucination
+from scribe_transcriber.transcription.cleanup import (
+    clean_text,
+    collapse_repetitions,
+    is_hallucination,
+)
 
 
 @pytest.mark.parametrize(

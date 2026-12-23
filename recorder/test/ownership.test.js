@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 
-import { OwnerWatch, canStopSession } from '../src/ownership.js';
+import { OwnerWatch, canStopSession } from '../src/recording/ownership.js';
 
 test('seul le propriétaire, ou un modérateur, peut arrêter l\'écoute', () => {
   assert.equal(canStopSession({ userId: 'gaetan', ownerId: 'gaetan', canMoveMembers: false }), true);

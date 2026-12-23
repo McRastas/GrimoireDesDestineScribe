@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { CONSENT_FILE, ConsentRegistry } from '../src/consent.js';
+import { CONSENT_FILE, ConsentRegistry } from '../src/consent/registry.js';
 
 async function emptyDataDir() {
   return mkdtemp(path.join(tmpdir(), 'scribe-accords-'));

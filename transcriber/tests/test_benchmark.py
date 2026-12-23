@@ -4,15 +4,15 @@ from pathlib import Path
 
 import pytest
 
-from scribe_transcriber.benchmark import (
+from scribe_transcriber.bench import (
     BenchmarkResult,
-    _short_name,
-    _worker_command,
     check_source,
     format_table,
     normalize_words,
     word_error_rate,
 )
+from scribe_transcriber.bench.benchmark import short_name
+from scribe_transcriber.commands.benchmark import _worker_command
 from scribe_transcriber.config import Settings
 from scribe_transcriber.storage import load_session, mark_published, purge_audio
 
@@ -43,10 +43,10 @@ def test_word_error_rate(reference: str, hypothesis: str, expected: float) -> No
     assert word_error_rate(reference, hypothesis) == pytest.approx(expected)
 
 
-def test_short_name() -> None:
-    assert _short_name("small") == "small"
-    assert _short_name("/models/fr-dec4/ctranslate2") == "fr-dec4"
-    assert _short_name("/models/mon-modele") == "mon-modele"
+def testshort_name() -> None:
+    assert short_name("small") == "small"
+    assert short_name("/models/fr-dec4/ctranslate2") == "fr-dec4"
+    assert short_name("/models/mon-modele") == "mon-modele"
 
 
 def test_table_is_sorted_by_error_rate() -> None:

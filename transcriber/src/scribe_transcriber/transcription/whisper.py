@@ -1,85 +1,35 @@
-"""Lecture des fichiers audio et transcription en texte daté."""
+"""Whisper (faster-whisper) : transforme un tableau audio en phrases datées.
+
+Le modèle est chargé au premier usage seulement. ``Transcriber`` décrit ce que le reste du
+programme attend d'un transcripteur : les tests en fournissent un faux, instantané.
+"""
 
 import logging
 import os
 import time
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
-from pathlib import Path
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 
-from .config import Settings
-from .models import TimedText
+from ..audio.loading import SAMPLE_RATE
+from ..config import Settings
+from ..models import TimedText
+from .prompt import (
+    BASE_PROMPT,
+    PROMPT_MAX_TOKENS,
+    GlossaryReport,
+    build_initial_prompt,
+    unique_terms,
+)
 
 if TYPE_CHECKING:  # import réservé au vérificateur de types : faster-whisper est lourd
     from faster_whisper import WhisperModel
 
 logger = logging.getLogger(__name__)
 
-# Whisper travaille en 16 kHz mono : tous les tableaux audio du projet sont à ce format
-SAMPLE_RATE = 16_000
 
-
-# Phrase d'amorce toujours envoyée à Whisper. Le modèle imite le style de son « prompt
-# initial » : une phrase bien ponctuée l'incite à ponctuer. Sans elle, large-v3-turbo
-# écrit souvent tout en minuscules et sans points (constaté sur la Pi).
-BASE_PROMPT = (
-    "Bonjour à tous ! Ce soir, on reprend la partie de jeu de rôle là où on s'était arrêtés."
-)
-
-
-# faster-whisper ne garde que les 223 DERNIERS jetons du texte d'amorce (la moitié du
-# contexte du décodeur, 448, moins un) : un texte plus long perd son début, phrase
-# d'amorce comprise. On construit donc un texte qui tient dans cette limite.
-PROMPT_MAX_TOKENS = 448 // 2 - 1
-
-
-def unique_terms(glossary: Sequence[str]) -> list[str]:
-    """Termes sans doublons (sans tenir compte des majuscules), dans l'ordre du fichier."""
-    seen: set[str] = set()
-    terms = []
-    for term in (t.strip() for t in glossary):
-        if term and term.casefold() not in seen:
-            seen.add(term.casefold())
-            terms.append(term)
-    return terms
-
-
-def _compose_prompt(terms: Sequence[str]) -> str:
-    return f"{BASE_PROMPT} Noms utilisés : {', '.join(terms)}." if terms else BASE_PROMPT
-
-
-def build_initial_prompt(
-    glossary: Sequence[str], fits: Callable[[str], bool] = lambda _prompt: True
-) -> tuple[str, list[str]]:
-    """Phrase d'amorce suivie des PREMIERS termes du glossaire, tant que ``fits`` l'accepte.
-
-    L'ordre du fichier fait donc office de priorité : les noms les plus fréquents en haut.
-    Renvoie le texte d'amorce et les termes retenus.
-    """
-    used: list[str] = []
-    for term in unique_terms(glossary):
-        if not fits(_compose_prompt([*used, term])):
-            break
-        used.append(term)
-    return _compose_prompt(used), used
-
-
-@dataclass(frozen=True, slots=True)
-class GlossaryReport:
-    prompt: str
-    tokens: int
-    used: list[str]
-    ignored: list[str]
-
-
-def load_audio(path: Path) -> np.ndarray:
-    """Décode un fichier (Ogg, m4a, mp3…) en tableau float32 mono à 16 kHz."""
-    from faster_whisper import decode_audio
-
-    return decode_audio(str(path), sampling_rate=SAMPLE_RATE)
+logger = logging.getLogger(__name__)
 
 
 class ModelLoadError(RuntimeError):
@@ -226,7 +176,7 @@ class WhisperTranscriber:
             # Un seul essai par passage. Par défaut, Whisper recommence jusqu'à 5 fois un
             # passage qu'il juge douteux : mesuré sur la Pi, un lot de 45 s a ainsi pris
             # plus de 12 minutes. Les répétitions que ce repli évitait sont retirées
-            # ensuite par text_cleanup.collapse_repetitions.
+            # ensuite par cleanup.collapse_repetitions.
             temperature=0.0,
         )
         # « segments » est un générateur : la transcription a lieu pendant cette boucle,

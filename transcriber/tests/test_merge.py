@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from scribe_transcriber.merge import build_utterances, merge_consecutive
+from scribe_transcriber.chronicle import build_utterances, merge_consecutive
 from scribe_transcriber.models import AudioSegment, SessionInfo, TimedText, Utterance
 
 T0 = datetime(2026, 12, 18, 19, 0, tzinfo=UTC)
