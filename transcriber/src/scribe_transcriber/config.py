@@ -29,12 +29,15 @@ class Settings:
     whisper_beam_size: int
     language: str
     glossary: tuple[str, ...]
+    # Pause au-delà de laquelle deux phrases d'un même joueur sont toujours séparées
     merge_gap: timedelta
     timezone: ZoneInfo
     keep_audio: bool
     normalize_volume: bool
-    # Tranches de la chronique, en minutes ; 0 = une ligne par réplique avec son heure
+    # Tranches de la chronique, en minutes ; 0 = pas de tranches
     block_minutes: int = 5
+    # Détecter la voix sur chaque piste : vrais chevauchements, voix non transcrite signalée
+    detect_speech: bool = True
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":
@@ -57,6 +60,7 @@ class Settings:
             keep_audio=_boolean(env, "SCRIBE_KEEP_AUDIO", default=False),
             normalize_volume=_boolean(env, "SCRIBE_NORMALIZE_VOLUME", default=True),
             block_minutes=_int_in_range(env, "SCRIBE_BLOCK_MINUTES", 5, minimum=0, maximum=180),
+            detect_speech=_boolean(env, "SCRIBE_DETECT_SPEECH", default=True),
         )
 
 

@@ -25,7 +25,7 @@ def test_each_sentence_goes_back_to_its_own_segment(make_session: Callable[..., 
     segments = list_segments(load_session(directory))
     transcriber = FakeTranscriber()
 
-    results = dict(transcribe_segments(segments, transcriber, audio_loader=fake_loader))
+    results = dict(transcribe_segments(segments, transcriber, audio_loader=fake_loader).pieces)
 
     # Un lot par joueur, et non un appel par prise de parole
     assert transcriber.calls == 2
@@ -35,7 +35,9 @@ def test_each_sentence_goes_back_to_its_own_segment(make_session: Callable[..., 
         [piece] = pieces
         assert (piece.start, piece.end) == pytest.approx((0.0, 2.0))
         expected = (
-            "Je lance un sort." if segment.speaker_id == "222" else "Vous entrez dans la taverne."
+            "Euh, je lance un sort."
+            if segment.speaker_id == "222"
+            else "Vous entrez dans la taverne."
         )
         assert piece.text == expected
 
@@ -56,7 +58,7 @@ def test_full_session(settings: Settings, make_session: Callable[..., Path]) -> 
     [message] = publisher.published
     assert message["filename"] == "chronique-2026-12-18-20h00.md"
     assert message["content"].count("] Gaetan**  \nVous entrez dans la taverne.\n") == 2
-    assert "] Lyra**  \nJe lance un sort.\n" in message["content"]  # hésitation retirée
+    assert "] Lyra**  \nEuh, je lance un sort.\n" in message["content"]  # hésitation gardée
     assert "- Modèle de transcription : tiny" in message["content"]
     assert (directory / ".published").exists()
     assert not (directory / "audio").exists()  # audio supprimé après publication

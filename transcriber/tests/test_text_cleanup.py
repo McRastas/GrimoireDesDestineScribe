@@ -1,29 +1,14 @@
+"""Seul ce que Whisper invente est traité, et toujours signalé ; ce qui est dit reste."""
+
 import pytest
 
+from scribe_transcriber.models import Word
 from scribe_transcriber.transcription.cleanup import (
-    clean_text,
+    collapse_repeated_words,
     collapse_repetitions,
+    collapse_text_loops,
     is_hallucination,
 )
-
-
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        ("Euh, j'attaque le gobelin.", "J'attaque le gobelin."),
-        ("Je lance, euh... un sort de feu.", "Je lance, un sort de feu."),
-        ("Hmmm   je sais pas", "Je sais pas"),
-        ("Euh.", ""),
-        ("  On entre dans la taverne.  ", "On entre dans la taverne."),
-    ],
-)
-def test_clean_text(raw: str, expected: str) -> None:
-    assert clean_text(raw) == expected
-
-
-def test_filler_inside_a_word_is_kept() -> None:
-    # « heure » commence par « heu » : il ne faut pas le couper
-    assert clean_text("Quelle heure est-il ?") == "Quelle heure est-il ?"
 
 
 @pytest.mark.parametrize(
@@ -34,13 +19,13 @@ def test_filler_inside_a_word_is_kept() -> None:
         "Sous-titrage ST' 501",
     ],
 )
-def test_known_hallucinations_are_dropped(text: str) -> None:
+def test_known_hallucinations_are_recognized(text: str) -> None:
     assert is_hallucination(text)
-    assert clean_text(text) == ""
 
 
-def test_normal_thanks_is_kept() -> None:
-    assert clean_text("Merci !") == "Merci !"
+@pytest.mark.parametrize("text", ["Merci !", "Euh, j'attaque le gobelin.", "Quelle heure est-il ?"])
+def test_ordinary_speech_is_not_an_hallucination(text: str) -> None:
+    assert not is_hallucination(text)
 
 
 @pytest.mark.parametrize(
@@ -60,7 +45,35 @@ def test_whisper_loops_are_collapsed(raw: str, expected: str) -> None:
     assert collapse_repetitions(raw) == expected
 
 
+def test_a_collapsed_loop_leaves_a_note() -> None:
+    text, notes = collapse_text_loops("Je ne sais pas. " * 5)
+    assert text == "Je ne sais pas."
+    assert notes == ["Boucle de Whisper réduite : « Je ne sais pas. » répété 5 fois"]
+
+
 def test_natural_repetition_is_kept() -> None:
     # Trois fois, c'est encore de l'oral normal
     text = "Non, non, non, pas question."
     assert collapse_repetitions(text) == text
+    assert collapse_text_loops(text) == (text, [])
+
+
+def words(*tokens: str) -> list[Word]:
+    return [Word(float(i), i + 0.5, f" {token}") for i, token in enumerate(tokens)]
+
+
+def test_word_loops_keep_the_first_occurrence_and_its_times() -> None:
+    spoken = words("Il", "dit", *["je", "sais", "pas."] * 5, "Fin.")
+
+    kept, notes = collapse_repeated_words(spoken)
+
+    assert "".join(word.text for word in kept) == " Il dit je sais pas. Fin."
+    assert kept[2] is spoken[2]  # la première occurrence garde ses horodatages
+    assert notes == ["Boucle de Whisper réduite : « je sais pas. » répété 5 fois"]
+
+
+def test_hesitations_and_short_repetitions_are_kept() -> None:
+    spoken = words("Euh,", "non,", "non,", "non,", "non,", "euh", "attends.")
+    kept, notes = collapse_repeated_words(spoken)
+    assert kept == spoken  # « non » fait moins de 5 lettres : pas une boucle
+    assert notes == []

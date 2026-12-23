@@ -4,24 +4,39 @@ C'est le chef d'orchestre du passage de nuit. Il ne fait presque rien lui-même 
 appelle chaque paquet, dans l'ordre.
 
 1. ``storage``       : lire la session et appliquer les derniers choix des joueurs ;
-2. ``audio``         : lire les fichiers et mettre le volume de chacun à niveau ;
-3. ``transcription`` : faire tourner Whisper, lot par lot ;
-4. ``chronicle``     : remettre les répliques dans l'ordre, mettre en page, publier ;
+2. ``audio``         : lire les fichiers, mettre le volume de chacun à niveau, détecter
+                       la voix ;
+3. ``transcription`` : faire tourner Whisper, lot par lot, mot par mot ;
+4. ``chronicle``     : remettre les mots dans l'ordre, découper en interventions, calculer
+                       les chevauchements, contrôler, mettre en page, publier ;
 5. ``storage``       : marquer la session publiée, conserver ou supprimer l'audio.
 """
 
 import logging
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
-from .audio import TARGET_DBFS, AudioLoader, LevelingLoader, load_audio
+from .audio import (
+    TARGET_DBFS,
+    ActivityDetector,
+    AudioLoader,
+    LevelingLoader,
+    SileroActivityDetector,
+    load_audio,
+)
 from .chronicle import (
     Publisher,
     build_utterances,
-    merge_consecutive,
+    check_quality,
+    find_overlaps,
+    raw_transcript,
     render_markdown,
     render_summary,
+    segment_interventions,
+    speech_by_speaker,
     transcript_filename,
+    unrecognized_speech,
 )
 from .config import Settings
 from .models import SessionInfo
@@ -37,7 +52,9 @@ from .storage import (
     mark_published,
     purge_audio,
     purge_refused_audio,
+    raw_transcript_path,
     transcript_path,
+    write_raw_transcript,
     write_transcript,
 )
 from .transcription import Transcriber, short_name, transcribe_segments
@@ -64,32 +81,101 @@ def _log_levels(session: SessionInfo, levels: dict[str, float]) -> None:
     logger.info("Volume d'origine par joueur (ramené à %.0f dB) : %s", TARGET_DBFS, described)
 
 
+@dataclass(frozen=True, slots=True)
+class Chronicle:
+    """Ce que produit la transcription d'une session, avant d'être écrit."""
+
+    markdown: str
+    """La chronique, telle qu'elle sera publiée."""
+
+    raw: dict[str, Any]
+    """La transcription brute (voir chronicle/raw.py), jamais publiée."""
+
+
 def render_chronicle(
     session: SessionInfo,
     settings: Settings,
     transcriber: Transcriber,
     audio_loader: AudioLoader = load_audio,
-) -> str:
-    """Chronique Markdown d'une session : transcrit tout son audio et met en page.
+    activity_detector: ActivityDetector | None = None,
+    *,
+    raw_file: str | None = None,
+) -> Chronicle:
+    """Transcrit tout l'audio d'une session, puis assemble la chronique.
 
-    N'écrit rien : le passage de nuit range le résultat dans ``transcript.md``
+    N'écrit rien : le passage de nuit range le résultat à côté de la session
     (``build_transcript``), un essai dans ``data/essais/`` (commande ``scribe-essai``).
+    Sans détecteur donné, celui de faster-whisper est utilisé si SCRIBE_DETECT_SPEECH
+    l'autorise. ``raw_file`` : nom de la transcription brute, rappelé dans l'en-tête.
     """
     segments = list_segments(session)
     logger.info("Session %s : %d prises de parole à transcrire", session.session_id, len(segments))
+    if activity_detector is None and settings.detect_speech:
+        activity_detector = SileroActivityDetector()
     leveler = LevelingLoader(audio_loader) if settings.normalize_volume else None
-    transcribed = transcribe_segments(segments, transcriber, audio_loader=leveler or audio_loader)
+    transcription = transcribe_segments(
+        segments,
+        transcriber,
+        audio_loader=leveler or audio_loader,
+        activity_detector=activity_detector,
+    )
     if leveler is not None:
         _log_levels(session, leveler.levels_by_speaker())
-    utterances = merge_consecutive(build_utterances(session, transcribed), settings.merge_gap)
-    return render_markdown(
+
+    # Mots sur l'horloge commune, voix sans texte, puis découpage en interventions
+    utterances = build_utterances(session, transcription.pieces)
+    unrecognized = (
+        unrecognized_speech(session, transcription.speech, transcription.pieces)
+        if transcription.speech is not None
+        else []
+    )
+    interventions = segment_interventions(
+        [*utterances, *unrecognized], max_pause=settings.merge_gap
+    )
+    speech = speech_by_speaker(transcription.speech) if transcription.speech is not None else None
+    overlaps = find_overlaps(interventions, speech)
+
+    tz = settings.timezone
+    quality = check_quality(
         session,
+        segments,
+        transcription.pieces,
+        transcription.speech,
+        transcription.unreadable,
         utterances,
-        settings.timezone,
+        interventions,
+        overlaps,
+        tz,
+        invented=transcription.invented,
+        repeated_words=transcription.repeated_words,
+    )
+    for alert in quality.alerts:
+        logger.warning("Session %s, contrôle qualité : %s", session.session_id, alert)
+
+    model = short_name(settings.whisper_model)
+    markdown = render_markdown(
+        session,
+        interventions,
+        tz,
         block_minutes=settings.block_minutes,
-        model=short_name(settings.whisper_model),
+        model=model,
+        language=settings.language,
+        overlaps=overlaps,
+        speech_detected=speech is not None,
+        raw_file=raw_file,
+        quality=quality,
+    )
+    raw = raw_transcript(
+        session,
+        segments,
+        transcription.raw,
+        transcription.speech,
+        transcription.unreadable,
+        tz,
+        model=model,
         language=settings.language,
     )
+    return Chronicle(markdown, raw)
 
 
 def build_transcript(
@@ -97,10 +183,16 @@ def build_transcript(
     settings: Settings,
     transcriber: Transcriber,
     audio_loader: AudioLoader = load_audio,
+    activity_detector: ActivityDetector | None = None,
 ) -> Path:
-    """Transcrit la session et écrit sa chronique dans son ``transcript.md``."""
-    markdown = render_chronicle(session, settings, transcriber, audio_loader)
-    return write_transcript(session, markdown)
+    """Transcrit la session et écrit sa chronique dans son ``transcript.md``, avec la
+    transcription brute à côté."""
+    raw_name = raw_transcript_path(session).name
+    chronicle = render_chronicle(
+        session, settings, transcriber, audio_loader, activity_detector, raw_file=raw_name
+    )
+    write_raw_transcript(session, chronicle.raw)
+    return write_transcript(session, chronicle.markdown)
 
 
 def process_session(

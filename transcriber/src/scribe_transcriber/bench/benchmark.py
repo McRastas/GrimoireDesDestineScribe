@@ -85,11 +85,15 @@ def run_one_model(model: str, segments: list[AudioSegment], settings: Settings) 
     # Mêmes conditions que la transcription de nuit, y compris la mise à niveau du volume
     loader = LevelingLoader(load_audio) if settings.normalize_volume else load_audio
     started = time.monotonic()
-    transcribed = transcribe_segments(segments, transcriber, audio_loader=loader)
+    # Sans détection de voix : on mesure Whisper seul
+    transcription = transcribe_segments(segments, transcriber, audio_loader=loader)
     seconds = time.monotonic() - started
-    # Ordre chronologique : prises de parole, puis phrases à l'intérieur de chacune
-    ordered = sorted(transcribed, key=lambda item: item[0].started_at)
-    text = " ".join(piece.text for _segment, pieces in ordered for piece in pieces)
+    # Ordre chronologique : prises de parole, puis phrases à l'intérieur de chacune.
+    # Les phrases inventées par Whisper ne comptent pas : ce n'est pas le texte lu
+    ordered = sorted(transcription.pieces, key=lambda item: item[0].started_at)
+    text = " ".join(
+        piece.text for _segment, pieces in ordered for piece in pieces if not piece.invented
+    )
     peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024  # Linux : en Ko
     return BenchmarkResult(model, seconds, peak_mb, text)
 

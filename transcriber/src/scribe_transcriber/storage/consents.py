@@ -19,11 +19,13 @@ from ..models import SessionInfo
 from .layout import (
     CONSENT_FILE,
     PUBLISHED_MARKER,
+    RAW_TRANSCRIPT_FILE,
     archives_root,
     audio_user_dirs,
     sessions_root,
+    trials_root,
 )
-from .sessions import load_session, transcript_path, update_session_file
+from .sessions import load_session, raw_transcript_path, transcript_path, update_session_file
 
 logger = logging.getLogger(__name__)
 
@@ -103,9 +105,10 @@ def apply_latest_choices(session: SessionInfo, consents: Consents) -> SessionInf
     for user in withdrawn:
         if user in audio_dirs:
             shutil.rmtree(audio_dirs[user])
-    transcript = transcript_path(session)
-    if withdrawn and transcript.exists():
-        transcript.unlink()
+    if withdrawn:
+        # La chronique et la transcription brute contiennent sa voix : refaites sans lui
+        transcript_path(session).unlink(missing_ok=True)
+        raw_transcript_path(session).unlink(missing_ok=True)
     if withdrawn:
         # Le nombre seulement : même dans les journaux, on ne dit pas qui a refusé
         logger.info(
@@ -127,11 +130,14 @@ def apply_latest_choices(session: SessionInfo, consents: Consents) -> SessionInf
 
 
 def purge_refused_audio(data_dir: Path, consents: Consents) -> list[Path]:
-    """Supprime l'audio gardé des joueurs qui refusent désormais d'être enregistrés :
-    enregistrements conservés, et sessions publiées dont l'audio est resté en place.
-    Les sessions en attente sont traitées à part, par ``apply_latest_choices``.
+    """Supprime ce qui reste de la voix des joueurs qui refusent désormais d'être
+    enregistrés : leur audio dans les enregistrements conservés et les sessions publiées
+    dont l'audio est resté en place, et les transcriptions brutes et chroniques d'essai
+    qui contiennent leurs paroles (jamais publiées, elles se refont à partir de l'audio des
+    autres). Les sessions en attente sont traitées à part, par ``apply_latest_choices`` ;
+    les chroniques publiées ne changent pas.
 
-    Renvoie les dossiers supprimés.
+    Renvoie les dossiers et fichiers supprimés.
     """
     if not consents.refused:
         return []
@@ -147,4 +153,27 @@ def purge_refused_audio(data_dir: Path, consents: Consents) -> list[Path]:
             if user in consents.refused:
                 shutil.rmtree(user_dir)
                 removed.append(user_dir)
+        raw = directory / RAW_TRANSCRIPT_FILE
+        if _mentions(raw, consents.refused):
+            raw.unlink()
+            removed.append(raw)
+    for raw in sorted(trials_root(data_dir).glob("*.brut.json")):
+        if _mentions(raw, consents.refused):
+            # La chronique d'essai qui va avec : même nom, sans « .brut.json »
+            chronicle = raw.with_name(raw.name.removesuffix(".brut.json") + ".md")
+            for path in (raw, chronicle):
+                if path.exists():
+                    path.unlink()
+                    removed.append(path)
     return removed
+
+
+def _mentions(raw_file: Path, users: frozenset[str]) -> bool:
+    """La transcription brute contient-elle la voix de l'un de ces joueurs ?
+    Un fichier illisible est gardé : on ne supprime que ce dont on est sûr."""
+    try:
+        content = json.loads(raw_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    segments = content.get("segments", []) if isinstance(content, dict) else []
+    return any(isinstance(entry, dict) and entry.get("speaker_id") in users for entry in segments)

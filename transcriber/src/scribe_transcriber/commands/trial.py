@@ -2,6 +2,7 @@
 
     scribe-essai --list        sessions qui ont encore leur audio
     scribe-essai <session>     écrit data/essais/<session>_<modèle>.md
+                               et, à côté, la transcription brute (….brut.json)
 
 La session peut être conservée (``enregistrements/``) ou encore en attente (``sessions/``) :
 il suffit qu'elle ait son audio. La chronique d'essai est exactement celle qui serait
@@ -24,7 +25,7 @@ from collections.abc import Sequence
 from datetime import timedelta
 from pathlib import Path
 
-from ..audio import AudioLoader, load_audio
+from ..audio import ActivityDetector, AudioLoader, load_audio
 from ..chronicle import format_duration
 from ..config import ConfigError, Settings
 from ..pipeline import render_chronicle
@@ -39,6 +40,8 @@ from ..storage import (
     load_consents,
     load_session,
     trials_root,
+    write_json_atomic,
+    write_text_atomic,
 )
 from ..transcription import (
     ModelLoadError,
@@ -60,11 +63,17 @@ def trial_path(data_dir: Path, session_id: str, model: str) -> Path:
     return trials_root(data_dir) / f"{session_id}_{short_name(model)}.md"
 
 
+def raw_trial_path(chronicle: Path) -> Path:
+    """La transcription brute d'un essai, à côté de sa chronique : ``….brut.json``."""
+    return chronicle.with_name(chronicle.name.removesuffix(".md") + ".brut.json")
+
+
 def run_trial(
     directory: Path,
     settings: Settings,
     transcriber: Transcriber,
     audio_loader: AudioLoader = load_audio,
+    activity_detector: ActivityDetector | None = None,
 ) -> Path | None:
     """Retranscrit la session et écrit sa chronique d'essai.
 
@@ -76,10 +85,14 @@ def run_trial(
     session = apply_latest_choices(load_session(directory), load_consents(settings.data_dir))
     if not has_audio(session.directory):
         return None
-    markdown = render_chronicle(session, settings, transcriber, audio_loader)
     output = trial_path(settings.data_dir, session.session_id, settings.whisper_model)
+    raw_output = raw_trial_path(output)
+    chronicle = render_chronicle(
+        session, settings, transcriber, audio_loader, activity_detector, raw_file=raw_output.name
+    )
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(markdown, encoding="utf-8")
+    write_json_atomic(raw_output, chronicle.raw)
+    write_text_atomic(output, chronicle.markdown)
     return output
 
 

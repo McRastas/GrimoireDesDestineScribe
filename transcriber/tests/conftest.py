@@ -69,4 +69,6 @@ def settings(tmp_path: Path) -> Settings:
         timezone=ZoneInfo("Europe/Paris"),
         keep_audio=False,
         normalize_volume=False,  # les faux sons des tests ont des valeurs exactes à préserver
+        # Pas de vrai détecteur de voix : les tests qui en ont besoin passent le faux
+        detect_speech=False,
     )

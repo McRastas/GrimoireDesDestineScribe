@@ -90,6 +90,7 @@ def test_player_who_withdrew_is_removed_from_waiting_session(
     directory = make_session()  # Gaetan (111) et Lyra (222)
     edit_session(directory, not_recorded=1, keep_audio_users=["111", "222"])
     (directory / "transcript.md").write_text("Euh, je lance un sort. (Lyra)", encoding="utf-8")
+    (directory / "transcription-brute.json").write_text("{}", encoding="utf-8")
 
     session = apply_latest_choices(load_session(directory), Consents(refused=frozenset({"222"})))
 
@@ -98,8 +99,9 @@ def test_player_who_withdrew_is_removed_from_waiting_session(
     assert session.keep_audio_users == {"111"}
     assert not (directory / "audio" / "222").exists()
     assert (directory / "audio" / "111").exists()
-    # La transcription contenait sa voix : elle sera refaite sans lui
+    # La chronique et la transcription brute contenaient sa voix : refaites sans lui
     assert not (directory / "transcript.md").exists()
+    assert not (directory / "transcription-brute.json").exists()
     # Écrit dans session.json : le retrait tient au prochain passage
     assert load_session(directory) == session
 
@@ -260,3 +262,31 @@ def test_nightly_run_deletes_refused_audio_first(
 
 def test_refusing_recording_also_refuses_keeping_audio() -> None:
     assert Consents(refused=frozenset({"222"})).no_keep == {"222"}
+
+
+def raw_with(*speakers: str) -> str:
+    """Transcription brute minimale où parlent ces joueurs."""
+    return json.dumps({"segments": [{"speaker_id": speaker} for speaker in speakers]})
+
+
+def test_raw_transcripts_and_trials_with_a_refusing_player_are_deleted(
+    settings: Settings, make_session: Callable[..., Path]
+) -> None:
+    archived = make_session()
+    target = archives_root(settings.data_dir) / archived.name
+    target.parent.mkdir(parents=True)
+    archived.rename(target)
+    (target / "transcription-brute.json").write_text(raw_with("111", "222"), encoding="utf-8")
+    trials = settings.data_dir / "essais"
+    trials.mkdir()
+    for name, speakers in (("avec-lyra", ("111", "222")), ("sans-lyra", ("111",))):
+        (trials / f"{name}.brut.json").write_text(raw_with(*speakers), encoding="utf-8")
+        (trials / f"{name}.md").write_text("chronique d'essai", encoding="utf-8")
+
+    purge_refused_audio(settings.data_dir, Consents(refused=frozenset({"222"})))
+
+    assert not (target / "transcription-brute.json").exists()
+    assert not (trials / "avec-lyra.brut.json").exists()
+    assert not (trials / "avec-lyra.md").exists()
+    assert (trials / "sans-lyra.brut.json").exists()  # Lyra n'y parle pas
+    assert (trials / "sans-lyra.md").exists()

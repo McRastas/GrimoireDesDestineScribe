@@ -51,20 +51,65 @@ class AudioSegment:
 
 
 @dataclass(frozen=True, slots=True)
-class TimedText:
-    """Texte reconnu dans un segment, avec ses décalages en secondes depuis le début du segment."""
+class Word:
+    """Un mot reconnu par Whisper, avec ses décalages en secondes (même origine que la phrase)."""
 
     start: float
     end: float
     text: str
+    # Confiance de Whisper dans ce mot, de 0 à 1
+    probability: float = 1.0
+
+
+@dataclass(frozen=True, slots=True)
+class TimedText:
+    """Texte reconnu dans un segment, avec ses décalages en secondes depuis le début du segment.
+
+    ``words`` détaille la phrase mot par mot, quand Whisper le fournit : c'est ce qui permet
+    de rattacher chaque mot à son vrai enregistrement et de couper aux bons endroits.
+    ``invented`` : phrase que Whisper a très probablement inventée (sous-titres « entendus »
+    dans le silence) ; elle est signalée dans la chronique, jamais mêlée aux vraies paroles.
+    ``notes`` : remarques à afficher avec le texte (une boucle de Whisper réduite, par exemple).
+    """
+
+    start: float
+    end: float
+    text: str
+    words: tuple[Word, ...] = ()
+    invented: bool = False
+    notes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class SpokenWord:
+    """Un mot daté sur l'horloge commune du Scribe.
+
+    ``exact`` est faux pour une phrase entière que Whisper a rendue sans le détail des
+    mots : elle tient lieu d'un seul « mot », dont seules les bornes sont connues.
+    """
+
+    start: datetime
+    end: datetime
+    text: str
+    exact: bool = True
 
 
 @dataclass(frozen=True, slots=True)
 class Utterance:
-    """Une réplique datée et attribuée à un participant."""
+    """Une intervention datée et attribuée à un participant.
+
+    ``words`` : ses mots datés, s'ils sont connus. ``unrecognized`` : de la voix a été
+    détectée à ce moment, mais Whisper n'en a tiré aucun texte (le texte est alors vide) ;
+    l'intervention est gardée à sa place pour ne rien perdre de la chronologie.
+    ``invented`` et ``notes`` : voir ``TimedText``.
+    """
 
     speaker_id: str
     speaker_name: str
     start: datetime
     end: datetime
     text: str
+    words: tuple[SpokenWord, ...] = ()
+    unrecognized: bool = False
+    invented: bool = False
+    notes: tuple[str, ...] = ()

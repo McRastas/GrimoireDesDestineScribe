@@ -10,11 +10,13 @@ import logging
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from ..models import AudioSegment, SessionInfo
 from .layout import (
     AUDIO_DIRNAME,
     PUBLISHED_MARKER,
+    RAW_TRANSCRIPT_FILE,
     SESSION_FILE,
     TRANSCRIPT_FILE,
     sessions_root,
@@ -122,11 +124,29 @@ def transcript_path(session: SessionInfo) -> Path:
 
 def write_transcript(session: SessionInfo, markdown: str) -> Path:
     """Écriture atomique : on écrit un fichier temporaire puis on le renomme."""
-    target = transcript_path(session)
-    tmp = target.with_suffix(".md.tmp")
-    tmp.write_text(markdown, encoding="utf-8")
+    return write_text_atomic(transcript_path(session), markdown)
+
+
+def raw_transcript_path(session: SessionInfo) -> Path:
+    return session.directory / RAW_TRANSCRIPT_FILE
+
+
+def write_raw_transcript(session: SessionInfo, content: dict[str, Any]) -> Path:
+    """Transcription brute à côté de la chronique (voir chronicle/raw.py)."""
+    return write_json_atomic(raw_transcript_path(session), content)
+
+
+def write_text_atomic(target: Path, text: str) -> Path:
+    """Un arrêt brutal ne laisse jamais un fichier à moitié écrit : on écrit un fichier
+    temporaire, puis on le renomme (opération atomique sur le même disque)."""
+    tmp = target.with_name(f"{target.name}.tmp")
+    tmp.write_text(text, encoding="utf-8")
     tmp.replace(target)
     return target
+
+
+def write_json_atomic(target: Path, content: dict[str, Any]) -> Path:
+    return write_text_atomic(target, json.dumps(content, ensure_ascii=False, indent=1) + "\n")
 
 
 def mark_published(session: SessionInfo) -> None:

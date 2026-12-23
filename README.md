@@ -212,8 +212,8 @@ retentée au passage suivant ; rien n'est supprimé tant que la publication n'a 
 ### Format de la chronique
 
 La chronique est faite pour être lue, et pour être reprise ensuite par une intelligence
-artificielle (correction des noms propres, récit) : des tranches horaires pour s'y
-retrouver, et chaque réplique avec son heure de début et de fin, à la seconde.
+artificielle (correction des noms propres, jeu et hors-jeu, récit) : des tranches horaires
+pour s'y retrouver, et chaque intervention avec son heure de début et de fin.
 
 ```text
 # Chronique du 21/12/2026 — COMPLOT
@@ -222,44 +222,94 @@ retrouver, et chaque réplique avec son heure de début et de fin, à la seconde
 - Fin : 18:43:12
 - Durée : 35 min
 - Participants : Ohko, McRastas
-- Répliques : 127
+- Interventions : 214
 - Langue : Français
 - Modèle de transcription : large-v3-turbo
+- Horodatage : horloge commune à toutes les pistes, affiché à la milliseconde ; précision réelle de quelques dixièmes de seconde
+- Chevauchements : voix détectée sur chaque piste, 0,3 s au moins
+- Transcription brute : transcription-brute.json (tout ce que Whisper a produit, sans traitement)
+- Contrôle qualité : aucun problème détecté
 
 ---
 
 ## 18:10 – 18:15
 
-**[18:12:25 → 18:12:53] Ohko**
+**[18:12:25.120 → 18:12:31.870] Ohko**
 Tu as entendu parler de ces histoires d'enfants qui font des blagues ?
 
-**[18:12:52 → 18:12:59] McRastas**
-[Chevauchement avec Ohko : 1 seconde]
+**[18:12:31.410 → 18:12:35.030] McRastas**
+[Chevauchement avec Ohko : 0,5 s]
 Oui, quelques petites blagues de gamins, rien de grave.
+
+**[18:14:02.550 → 18:14:04.100] Ohko**
+[Voix détectée, mais non transcrite]
 ```
 
-- **Tranches** : calées sur l'horloge ; celles sans réplique sont sautées.
-  `SCRIBE_BLOCK_MINUTES` règle leur taille (de 1 à 180 minutes) ; `0` les supprime, et les
-  répliques se suivent simplement.
-- **Chevauchements** : quand quelqu'un commence à parler alors qu'un autre parle encore, sa
-  réplique le signale, avec la durée pendant laquelle les voix se sont superposées. Une
-  réplique qui commence moins d'une seconde avant la fin d'une autre n'est pas marquée :
-  les horodatages de Whisper sont précis à une seconde près environ.
-- **Répliques fusionnées** : les phrases d'un même joueur séparées de moins de 4 secondes,
-  sans personne entre elles, forment une seule réplique (une phrase coupée par une
-  respiration). `SCRIBE_MERGE_GAP_SECONDS` règle cet écart ; une petite valeur comme `0.1`
-  garde presque toutes les phrases séparées.
-- **Non enregistrés** : la ligne `Non enregistrés : 2 participants, dont les paroles
-  n'apparaissent pas` rappelle que des personnes présentes n'ont pas donné leur accord :
-  la conversation peut sembler trouée.
-- **Texte brut** : c'est celui de Whisper, seulement débarrassé de ses défauts connus
-  (hésitations, phrases inventées sur les silences, répétitions en boucle). Aucune
-  correction de fond à cette étape : corriger les noms propres ou reconstituer le récit
-  relève d'un second traitement, avec le contexte de la campagne.
+**Chronologie.** Toutes les pistes partagent l'horloge du Scribe : chaque enregistrement
+porte l'heure de son début, notée à l'arrivée de l'audio. Whisper date chaque mot, et
+chaque mot est rendu à l'enregistrement d'où il vient, même quand une phrase de Whisper
+déborde sur l'enregistrement suivant, collé dans le même lot. Les heures sont affichées à
+la milliseconde, mais leur précision réelle est de quelques dixièmes de seconde : c'est
+celle de Whisper.
+
+**Interventions.** La parole de chaque joueur est découpée en interventions de 5 à 15
+secondes, aux endroits naturels, dans cet ordre de priorité :
+
+1. jamais au milieu d'un mot ;
+2. un autre joueur prend la parole pendant une pause : nouvelle intervention, pour garder
+   l'ordre réel des échanges ;
+3. mais s'il parle par-dessus, sans pause, la phrase n'est pas coupée : c'est un
+   chevauchement, signalé ;
+4. une pause de plus de 4 secondes sépare toujours (`SCRIBE_MERGE_GAP_SECONDS`) ;
+5. à partir de 5 secondes, on coupe à la première fin de phrase ; à partir de 15 secondes,
+   à la première virgule ou pause ; une longue phrase sans pause reste entière jusqu'à
+   30 secondes.
+
+**Chevauchements.** Ils sont mesurés sur la voix réellement détectée sur la piste de chaque
+joueur, silences exclus (détecteur Silero, fourni avec Whisper). Seule l'intervention qui
+coupe la parole est marquée, avec le nom de ceux qui parlaient déjà et la durée commune.
+Moins de 0,3 s : ignoré. Sans détection de voix, le calcul se fait sur les mots reconnus ;
+quand même les mots manquent et que seules les bornes sont connues, le chevauchement est
+dit « potentiel ».
+
+**Texte.** C'est celui de Whisper, hésitations comprises : rien n'est reformulé, rien de ce
+qui a été dit n'est retiré, aucun mot n'est ajouté. Les défauts connus de Whisper sont
+signalés à leur place, jamais effacés en silence :
+
+- `[Phrase probablement inventée par Whisper sur du silence, écartée : « … »]` : les
+  phrases de sous-titrage qu'il « entend » dans le silence (Amara.org…) ;
+- `[Boucle de Whisper réduite : « … » répété 6 fois]` : le même bout de phrase répété au
+  moins 4 fois de suite, gardé une fois ;
+- `[Voix détectée, mais non transcrite]` : de la voix sans texte reconnu (parole
+  inaudible, rire…), à sa place dans la chronologie.
+
+La correction des noms propres, la distinction entre jeu et hors-jeu et la reconstitution
+du récit relèvent d'un second traitement, avec le contexte de la campagne.
+
+**Transcription brute.** À côté de la chronique, `transcription-brute.json` garde tout ce
+que Whisper a produit, sans aucun traitement : chaque mot avec son heure à la
+milliseconde et la confiance de Whisper, et la voix détectée sur chaque piste. Elle n'est
+jamais publiée.
+
+**Contrôle qualité.** Avant publication, une vérification automatique s'assure qu'aucune
+prise de parole n'est perdue, que chaque mot reconnu se retrouve une fois et une seule chez
+le bon joueur, que les horodatages sont cohérents, que les chevauchements le sont aussi et
+qu'aucune réplique n'est en double. Le résultat est résumé dans l'en-tête et détaillé en
+fin de chronique ; les alertes sont aussi écrites dans le journal.
+
+**Réglages** (dans le `.env`) :
+
+- `SCRIBE_BLOCK_MINUTES` : taille des tranches (de 1 à 180 minutes) ; `0` les supprime ;
+- `SCRIBE_MERGE_GAP_SECONDS` : pause qui sépare toujours deux interventions (4 par défaut) ;
+- `SCRIBE_DETECT_SPEECH` : `false` pour se passer de la détection de voix (chevauchements
+  calculés sur les mots, voix non transcrite non signalée).
 
 Ces réglages valent pour les prochaines transcriptions. Pour voir leur effet sur une partie
 déjà enregistrée, faire un essai (voir « Retranscrire une session enregistrée ») ; pour
 refaire une chronique en attente de publication, supprimer son `transcript.md`.
+
+L'horodatage mot par mot coûte environ 10 à 20 % de calcul en plus ; la détection de voix,
+quelques secondes pour toute une partie.
 
 ## Choix du modèle Whisper (Raspberry Pi 5)
 
@@ -434,6 +484,9 @@ donné par un geste clair :
 - se rétracter est aussi simple que d'accepter, et efface ce qui n'est pas encore publié ;
 - l'audio est supprimé dès que la chronique est publiée, sauf celui des joueurs qui ont
   accepté qu'on le garde pour une partie lancée avec `conserver:True` ;
+- la transcription brute (`transcription-brute.json`) et les chroniques d'essai ne sont
+  jamais publiées ; celles qui contiennent la voix d'un joueur qui refuse ensuite d'être
+  enregistré sont supprimées au passage de nuit suivant ;
 - **pour un joueur mineur, l'accord doit venir de ses parents** : le bouton ne suffit pas,
   le meneur le recueille à part avant la première partie ;
 - prévenir les joueurs avant la première partie reste une bonne pratique : le bouton
@@ -453,10 +506,12 @@ Toute modification se fait des deux côtés, en augmentant `schema_version`.
 data/                                      ou SCRIBE_DATA_PATH
 ├── glossaire.txt                          optionnel
 ├── accords.json                           choix des joueurs, écrit par l'enregistreur
+├── essais/                                chroniques d'essai (scribe-essai)
 ├── sessions/<AAAA-MM-JJ_HH-MM-SS>_<idSalon>/
 │   ├── audio/<idUtilisateur>/<débutEnMs>.ogg   une prise de parole (Opus dans Ogg)
 │   ├── session.json                            écrit à la fin par l'enregistreur
-│   ├── transcript.md                           écrit par le transcripteur
+│   ├── transcript.md                           la chronique, écrite par le transcripteur
+│   ├── transcription-brute.json                tout ce que Whisper a produit (jamais publiée)
 │   └── .published                              chronique publiée
 └── enregistrements/<même nom>/                  sessions conservées (même contenu, sans .published)
 ```

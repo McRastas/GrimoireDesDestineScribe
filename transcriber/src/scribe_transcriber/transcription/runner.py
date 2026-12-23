@@ -1,17 +1,24 @@
 """Transcription de toutes les prises de parole d'une session, lot par lot.
 
-Fait le lien entre l'audio (``audio.batching`` regroupe les prises de parole en lots) et
-Whisper (``whisper``), puis nettoie le texte (``cleanup``) et rattache chaque phrase à la
-prise de parole d'où elle vient. Utilisé par le passage de nuit et par le banc d'essai.
+Fait le lien entre l'audio (``audio.batching`` colle les prises de parole d'un joueur en
+lots) et Whisper (``whisper``). Chaque mot reconnu est ensuite rendu à la prise de parole
+d'où il vient : une phrase de Whisper peut déborder d'un enregistrement sur le suivant,
+collés dans le même lot alors qu'ils ont pu avoir lieu à des minutes d'écart. Rattacher
+la phrase entière au premier daterait faux tous les mots du second.
+
+Sur chaque lot, un détecteur de voix (``audio.activity``) note aussi les moments où le
+joueur parle vraiment : ils servent à calculer les chevauchements et à repérer de la voix
+sans texte. Utilisé par le passage de nuit et par le banc d'essai.
 """
 
 import logging
 import time
 from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 
-from ..audio import AudioLoader, build_batches, load_audio
-from ..models import AudioSegment, TimedText
-from .cleanup import clean_text
+from ..audio import ActivityDetector, AudioLoader, Batch, Placement, build_batches, load_audio
+from ..models import AudioSegment, TimedText, Word
+from .cleanup import collapse_repeated_words, collapse_text_loops, is_hallucination
 from .whisper import ModelLoadError, Transcriber
 
 logger = logging.getLogger(__name__)
@@ -26,6 +33,34 @@ class TranscriptionFailedError(RuntimeError):
 # assez pour savoir que ça avance, sans noyer les journaux d'une session de 3 heures
 _PROGRESS_INTERVAL_S = 30.0
 
+# Moment de parole : (début, fin) en secondes depuis le début de la prise de parole
+Speech = list[tuple[float, float]]
+
+
+@dataclass(slots=True)
+class Transcription:
+    """Tout ce que la transcription d'une session a produit."""
+
+    pieces: list[tuple[AudioSegment, list[TimedText]]] = field(default_factory=list)
+    """Texte reconnu, rattaché à sa prise de parole, avec des temps relatifs à celle-ci.
+    Les inventions de Whisper y restent, signalées (``invented``, ``notes``)."""
+
+    raw: dict[AudioSegment, list[TimedText]] = field(default_factory=dict)
+    """La même chose, telle que Whisper l'a produite : aucun traitement (transcription brute)."""
+
+    speech: dict[AudioSegment, Speech] | None = None
+    """Voix détectée dans chaque prise de parole. ``None`` : pas de détection (banc d'essai,
+    ou détecteur indisponible) ; une prise de parole absente : détection en échec."""
+
+    unreadable: list[AudioSegment] = field(default_factory=list)
+    """Prises de parole perdues : fichier illisible, ou lot que Whisper n'a pas pu traiter."""
+
+    invented: int = 0
+    """Phrases signalées comme inventées par Whisper (sous-titres sur du silence)."""
+
+    repeated_words: int = 0
+    """Mots retirés parce que répétés en boucle par Whisper (une note le signale)."""
+
 
 def _format_elapsed(seconds: float) -> str:
     minutes, secs = divmod(int(seconds), 60)
@@ -37,22 +72,27 @@ def transcribe_segments(
     transcriber: Transcriber,
     *,
     audio_loader: AudioLoader = load_audio,
+    activity_detector: ActivityDetector | None = None,
     clock: Callable[[], float] = time.monotonic,
-) -> list[tuple[AudioSegment, list[TimedText]]]:
+) -> Transcription:
     """Transcrit les prises de parole par lots (voir audio/batching.py), puis rattache chaque
-    phrase à sa prise de parole d'origine, avec des temps relatifs à celle-ci.
+    mot à sa prise de parole d'origine, avec des temps relatifs à celle-ci.
 
-    Un fichier ou un lot illisible est ignoré sans perdre toute la session. En revanche,
-    un modèle impossible à charger, ou une session dont aucun lot ne passe, lève une
-    erreur : mieux vaut réessayer la nuit suivante que publier une chronique vide.
-    ``audio_loader`` et ``clock`` sont injectables pour les tests.
+    Un fichier ou un lot illisible est ignoré sans perdre toute la session (il est noté
+    dans ``unreadable``). En revanche, un modèle impossible à charger, ou une session dont
+    aucun lot ne passe, lève une erreur : mieux vaut réessayer la nuit suivante que publier
+    une chronique vide. ``audio_loader``, ``activity_detector`` et ``clock`` sont
+    injectables pour les tests.
     """
-    pieces_by_segment: dict[AudioSegment, list[TimedText]] = {}
+    result = Transcription(speech={} if activity_detector is not None else None)
+    by_segment: dict[AudioSegment, list[TimedText]] = {}
+    placed: set[AudioSegment] = set()
     done = reported = batches = failed = 0
     started = last_report = clock()
 
     for batch in build_batches(segments, audio_loader):
         batches += 1
+        placed.update(placement.segment for placement in batch.placements)
         logger.debug(
             "Lot de %s : %d prises de parole, %.0f s d'audio",
             batch.speaker_id,
@@ -70,20 +110,16 @@ def transcribe_segments(
                 len(batch.placements),
                 batch.speaker_id,
             )
+            result.unreadable += [placement.segment for placement in batch.placements]
             pieces = []
 
         for piece in pieces:
-            text = clean_text(piece.text)
-            if not text:
-                continue
-            placement = batch.locate(piece.start)
-            pieces_by_segment.setdefault(placement.segment, []).append(
-                TimedText(
-                    start=piece.start - placement.offset,
-                    end=piece.end - placement.offset,
-                    text=text,
-                )
-            )
+            for placement, part in _split_by_placement(piece, batch):
+                result.raw.setdefault(placement.segment, []).append(part)
+                by_segment.setdefault(placement.segment, []).append(_clean(part, result))
+
+        if result.speech is not None and activity_detector is not None:
+            _detect_speech(batch, activity_detector, result.speech)
 
         done += len(batch.placements)
         now = clock()
@@ -99,7 +135,89 @@ def transcribe_segments(
     # Ligne finale, sauf si le dernier lot vient déjà d'être annoncé
     if done != reported or done == 0:
         _log_progress(done, len(segments), clock() - started)
-    return list(pieces_by_segment.items())
+    # Fichiers que build_batches n'a pas pu lire : jamais placés dans un lot
+    result.unreadable += [segment for segment in segments if segment not in placed]
+    result.pieces = list(by_segment.items())
+    return result
+
+
+def _clean(piece: TimedText, result: Transcription) -> TimedText:
+    """Signale ce que Whisper invente (voir cleanup.py), sans rien effacer en silence :
+    une phrase inventée est marquée, une boucle est réduite avec une note."""
+    if is_hallucination(piece.text):
+        result.invented += 1
+        return replace(piece, invented=True)
+    if not piece.words:
+        text, notes = collapse_text_loops(piece.text)
+        return replace(piece, text=text, notes=tuple(notes)) if notes else piece
+    words, notes = collapse_repeated_words(piece.words)
+    if not notes:
+        return piece
+    result.repeated_words += len(piece.words) - len(words)
+    return TimedText(words[0].start, words[-1].end, _join(words), tuple(words), notes=tuple(notes))
+
+
+def _split_by_placement(piece: TimedText, batch: Batch) -> list[tuple[Placement, TimedText]]:
+    """Rend chaque mot à la prise de parole qui le contient, avec des temps relatifs à elle.
+
+    Sans le détail des mots, la phrase entière va à la prise de parole où elle commence.
+    """
+    if not piece.words:
+        placement = batch.locate(piece.start)
+        return [
+            (
+                placement,
+                TimedText(piece.start - placement.offset, piece.end - placement.offset, piece.text),
+            )
+        ]
+    groups: list[tuple[Placement, list[Word]]] = []
+    for word in piece.words:
+        # Le milieu du mot décide : un mot à cheval sur une frontière reste entier
+        placement = batch.locate((word.start + word.end) / 2)
+        relative = _relative_word(word, placement)
+        if groups and groups[-1][0] is placement:
+            groups[-1][1].append(relative)
+        else:
+            groups.append((placement, [relative]))
+    return [
+        (placement, TimedText(words[0].start, words[-1].end, _join(words), tuple(words)))
+        for placement, words in groups
+        if _join(words)
+    ]
+
+
+def _relative_word(word: Word, placement: Placement) -> Word:
+    """Temps du mot depuis le début de sa prise de parole, ramenés à l'intérieur de celle-ci :
+    Whisper fait parfois déborder un mot de quelques centièmes dans le silence ajouté."""
+
+    def inside(seconds: float) -> float:
+        return min(max(seconds - placement.offset, 0.0), placement.duration)
+
+    return Word(inside(word.start), inside(word.end), word.text, word.probability)
+
+
+def _join(words: list[Word] | tuple[Word, ...]) -> str:
+    """Les mots de Whisper gardent leur espace de tête : recollés, ils redonnent la phrase."""
+    return "".join(word.text for word in words).strip()
+
+
+def _detect_speech(
+    batch: Batch, detector: ActivityDetector, speech: dict[AudioSegment, Speech]
+) -> None:
+    """Voix détectée dans le lot, découpée par prise de parole (temps relatifs à chacune).
+    En cas d'échec, les prises de parole du lot restent sans détection, sans bloquer."""
+    try:
+        regions = detector.detect(batch.samples)
+    except Exception:
+        logger.exception("Détection de voix impossible sur un lot de %s", batch.speaker_id)
+        return
+    for placement in batch.placements:
+        low, high = placement.offset, placement.offset + placement.duration
+        speech[placement.segment] = [
+            (max(start, low) - low, min(end, high) - low)
+            for start, end in regions
+            if end > low and start < high
+        ]
 
 
 def _log_progress(done: int, total: int, elapsed: float) -> None:

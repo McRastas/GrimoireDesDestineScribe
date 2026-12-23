@@ -15,7 +15,7 @@ import numpy as np
 
 from ..audio.loading import SAMPLE_RATE
 from ..config import Settings
-from ..models import TimedText
+from ..models import TimedText, Word
 from .prompt import (
     BASE_PROMPT,
     PROMPT_MAX_TOKENS,
@@ -180,6 +180,10 @@ class WhisperTranscriber:
             beam_size=self._beam_size,
             # Retire les blancs : plus rapide et limite les phrases inventées sur du silence
             vad_filter=True,
+            # Début et fin de chaque mot : de quoi rattacher chaque mot à son enregistrement,
+            # couper les interventions aux pauses et dater à la milliseconde. Coûte environ
+            # 10 à 20 % de calcul en plus
+            word_timestamps=True,
             # Ne pas réutiliser le texte précédent comme contexte : évite les boucles
             # de répétition, fréquentes sur de la parole découpée
             condition_on_previous_text=False,
@@ -198,5 +202,11 @@ class WhisperTranscriber:
             if not text:
                 continue
             logger.debug("  %5.0f / %.0f s : %s", segment.end, duration, text)
-            pieces.append(TimedText(start=segment.start, end=segment.end, text=text))
+            # Le texte de chaque mot garde son espace de tête (« Bonjour ») : recollés
+            # tels quels, les mots redonnent exactement la phrase de Whisper
+            words = tuple(
+                Word(start=w.start, end=w.end, text=w.word, probability=w.probability)
+                for w in segment.words or ()
+            )
+            pieces.append(TimedText(start=segment.start, end=segment.end, text=text, words=words))
         return pieces

@@ -10,9 +10,11 @@ données ») : toute modification se fait des deux côtés.
         sessions/<session_id>/
             audio/<user_id>/<début en millisecondes>.ogg
             session.json            écrit par l'enregistreur : la session est terminée
-            transcript.md           écrit par le transcripteur
+            transcript.md           la chronique, écrite par le transcripteur
+            transcription-brute.json
+                                    tout ce que Whisper a produit, sans traitement
             .published              la chronique a été publiée sur Discord
-        essais/<session_id>_<modèle>.md
+        essais/<session_id>_<modèle>.md, …_<modèle>.brut.json
             chroniques d'essai (commande scribe-essai) : jamais publiées
         enregistrements/<session_id>/
             enregistrements conservés (même contenu, sans .published) : jamais traités,
@@ -32,6 +34,7 @@ AUDIO_DIRNAME = "audio"  # dans une session : un sous-dossier par joueur
 CONSENT_FILE = "accords.json"  # à la racine de data/
 SESSION_FILE = "session.json"  # sa présence signifie que la session est terminée
 TRANSCRIPT_FILE = "transcript.md"
+RAW_TRANSCRIPT_FILE = "transcription-brute.json"  # jamais publiée
 PUBLISHED_MARKER = ".published"  # la chronique est publiée (contient la date)
 
 

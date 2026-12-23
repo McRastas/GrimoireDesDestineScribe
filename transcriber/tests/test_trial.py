@@ -28,6 +28,10 @@ def test_trial_writes_the_chronicle_apart(
     output = trial.run_trial(directory, settings, FakeTranscriber(), fake_loader)
 
     assert output == settings.data_dir / "essais" / f"{directory.name}_tiny.md"
+    # La transcription brute à côté, nommée dans l'en-tête
+    raw = output.with_name(f"{directory.name}_tiny.brut.json")
+    assert json.loads(raw.read_text(encoding="utf-8"))["session_id"] == directory.name
+    assert f"- Transcription brute : {raw.name}" in output.read_text(encoding="utf-8")
     content = output.read_text(encoding="utf-8")
     assert "] Gaetan**" in content
     assert "] Lyra**" in content
