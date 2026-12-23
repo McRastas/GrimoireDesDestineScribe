@@ -26,6 +26,11 @@ class SessionInfo:
     # Demandé au lancement de l'écoute (/ecoute-debut conserver:True) : après publication,
     # l'audio va dans enregistrements/ au lieu d'être supprimé
     keep_audio: bool = False
+    # Personnes présentes mais pas enregistrées : refus, ou pas de réponse à la demande d'accord
+    not_recorded: int = 0
+    # Joueurs qui ont accepté qu'on garde leur audio. None pour les sessions enregistrées avant
+    # la demande d'accord : tout leur audio peut alors être conservé
+    keep_audio_users: frozenset[str] | None = None
 
     @property
     def duration(self) -> timedelta:

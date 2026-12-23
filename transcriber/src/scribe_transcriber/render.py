@@ -11,6 +11,9 @@ from .models import SessionInfo, Utterance
 _MARKDOWN_SPECIAL = re.compile(r"([\\*_~`|>#])")
 # Deux espaces en fin de ligne : retour à la ligne en Markdown, invisible dans le texte brut
 _LINE_BREAK = "  "
+# Une réplique qui commence au moins 1 s avant la fin de celle d'un autre joueur est marquée
+# « en même temps » ; la marge absorbe l'imprécision des horodatages de Whisper
+OVERLAP_TOLERANCE = timedelta(seconds=1)
 
 
 def escape_markdown(text: str) -> str:
@@ -34,6 +37,23 @@ def speaker_names(session: SessionInfo, utterances: Sequence[Utterance]) -> list
     in_order = dict.fromkeys(utterance.speaker_name for utterance in utterances)
     in_order.update(dict.fromkeys(session.participants.values()))
     return list(in_order)
+
+
+def simultaneous_flags(utterances: Sequence[Utterance]) -> list[bool]:
+    """Pour chaque réplique : commence-t-elle avant la fin de celle d'un autre joueur ?"""
+    latest_end: dict[str, datetime] = {}
+    flags: list[bool] = []
+    for utterance in utterances:
+        flags.append(
+            any(
+                end - utterance.start >= OVERLAP_TOLERANCE
+                for speaker, end in latest_end.items()
+                if speaker != utterance.speaker_id
+            )
+        )
+        previous = latest_end.get(utterance.speaker_id, utterance.end)
+        latest_end[utterance.speaker_id] = max(previous, utterance.end)
+    return flags
 
 
 def window_start(moment: datetime, minutes: int) -> datetime:
@@ -62,11 +82,14 @@ def render_markdown(
         "",
         f"- **Horaires** : {started:%H:%M} → {ended:%H:%M} ({format_duration(session.duration)})",
         f"- **Participants** : {names}",
-        f"- **Répliques** : {len(utterances)}",
-        "",
-        "---",
-        "",
     ]
+    if session.not_recorded:
+        count = session.not_recorded
+        lines.append(
+            f"- **Non enregistrés** : {count} participant{'s' if count > 1 else ''}, "
+            "dont les paroles n'apparaissent pas"
+        )
+    lines += [f"- **Répliques** : {len(utterances)}", "", "---", ""]
     if not utterances:
         lines.append("*Aucune parole n'a pu être retranscrite.*")
     elif block_minutes:
@@ -83,23 +106,26 @@ def _render_blocks(utterances: Sequence[Utterance], tz: ZoneInfo, minutes: int) 
     width = timedelta(minutes=minutes)
     lines: list[str] = []
     for start, block in groupby(
-        utterances, key=lambda utterance: window_start(utterance.start.astimezone(tz), minutes)
+        zip(utterances, simultaneous_flags(utterances), strict=True),
+        key=lambda pair: window_start(pair[0].start.astimezone(tz), minutes),
     ):
         lines.append(f"**[{start:%H:%M} - {start + width:%H:%M}]**{_LINE_BREAK}")
-        lines += [
-            f"{utterance.text} ({escape_markdown(utterance.speaker_name)}){_LINE_BREAK}"
-            for utterance in block
-        ]
+        for utterance, simultaneous in block:
+            who = escape_markdown(utterance.speaker_name)
+            if simultaneous:
+                who += ", en même temps"
+            lines.append(f"{utterance.text} ({who}){_LINE_BREAK}")
         lines.append("")
     return lines
 
 
 def _render_lines(utterances: Sequence[Utterance], tz: ZoneInfo) -> list[str]:
     lines: list[str] = []
-    for utterance in utterances:
+    for utterance, simultaneous in zip(utterances, simultaneous_flags(utterances), strict=True):
         timestamp = utterance.start.astimezone(tz)
         speaker = escape_markdown(utterance.speaker_name)
-        lines += [f"**[{timestamp:%H:%M}] {speaker}** : {utterance.text}", ""]
+        marker = " (en même temps)" if simultaneous else ""
+        lines += [f"**[{timestamp:%H:%M}] {speaker}**{marker} : {utterance.text}", ""]
     return lines
 
 

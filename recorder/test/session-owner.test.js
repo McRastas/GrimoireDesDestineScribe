@@ -20,6 +20,7 @@ async function makeSession() {
     textChannelId: 'texte',
     startedBy: 'gaetan',
     startedByName: 'Gaetan',
+    consents: { allowsRecording: () => true, allowsKeepingAudio: () => false },
     config: { dataDir, inactivityMs: 30 * 60_000, segmentSilenceMs: 1000, ownerGraceMs: 60_000, token: '', guildId: null, allowedRoleId: null },
     onEnd: (_session, summary) => resolveEnd(summary),
   });

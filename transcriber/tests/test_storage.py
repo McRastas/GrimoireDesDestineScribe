@@ -47,6 +47,46 @@ def test_load_session_rejects_unknown_schema(make_session: Callable[..., Path]) 
         load_session(directory)
 
 
+def edit_session(directory: Path, **fields: object) -> None:
+    path = directory / "session.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.update(fields)
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_consent_fields_are_optional(make_session: Callable[..., Path]) -> None:
+    session = load_session(make_session())
+    assert session.not_recorded == 0
+    assert session.keep_audio_users is None  # session d'avant la demande d'accord
+
+
+def test_consent_fields_are_read(make_session: Callable[..., Path]) -> None:
+    directory = make_session()
+    edit_session(directory, not_recorded=2, keep_audio_users=["111"])
+    session = load_session(directory)
+    assert session.not_recorded == 2
+    assert session.keep_audio_users == frozenset({"111"})
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"not_recorded": -1},
+        {"not_recorded": "deux"},
+        {"not_recorded": True},
+        {"keep_audio_users": "111"},
+        {"keep_audio_users": [111]},
+    ],
+)
+def test_invalid_consent_fields_are_rejected(
+    make_session: Callable[..., Path], fields: dict[str, object]
+) -> None:
+    directory = make_session()
+    edit_session(directory, **fields)
+    with pytest.raises(SessionFormatError):
+        load_session(directory)
+
+
 def test_list_segments_sorted_by_start(make_session: Callable[..., Path]) -> None:
     directory = make_session(segments={"111": [0, 10], "222": [5]})
     (directory / "audio" / "111" / "notes.ogg").write_bytes(b"")  # nom inattendu : ignoré

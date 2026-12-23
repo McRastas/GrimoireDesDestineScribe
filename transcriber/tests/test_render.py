@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -10,6 +11,7 @@ from scribe_transcriber.render import (
     format_duration,
     render_markdown,
     render_summary,
+    simultaneous_flags,
     transcript_filename,
     window_start,
 )
@@ -131,3 +133,50 @@ def test_summary_and_filename(session: SessionInfo) -> None:
     assert len(summary) < 2000
     assert "3 participants" in summary
     assert transcript_filename(session, PARIS) == "chronique-2026-12-18-20h00.md"
+
+
+def seconds(value: float) -> datetime:
+    return T0 + timedelta(minutes=1, seconds=value)  # à partir de 20:01:00, heure de Paris
+
+
+SCENE = [
+    Utterance("111", "Gaetan", seconds(0), seconds(10), "Le garde pose la main sur son épée."),
+    Utterance("222", "Lyra", seconds(4), seconds(6), "Je sors ma hache !"),
+    Utterance("111", "Gaetan", seconds(10), seconds(15), "Il vous demande ce que vous faites là."),
+    # Ne commence qu'une demi-seconde avant la fin de Gaetan : imprécision, pas une interruption
+    Utterance("222", "Lyra", seconds(14.5), seconds(16), "On vient boire."),
+]
+
+
+def test_simultaneous_flags() -> None:
+    assert simultaneous_flags(SCENE) == [False, True, False, False]
+
+
+def test_simultaneous_speech_is_marked(session: SessionInfo) -> None:
+    markdown = render_markdown(session, SCENE, PARIS)
+    assert "Je sors ma hache ! (Lyra, en même temps)  \n" in markdown
+    assert "On vient boire. (Lyra)\n" in markdown
+
+
+def test_simultaneous_speech_in_one_line_format(session: SessionInfo) -> None:
+    markdown = render_markdown(session, SCENE, PARIS, block_minutes=0)
+    assert "**[20:01] Lyra** (en même temps) : Je sors ma hache !" in markdown
+    assert "**[20:01] Lyra** : On vient boire." in markdown
+
+
+@pytest.mark.parametrize(
+    ("count", "expected"),
+    [
+        (0, None),
+        (1, "- **Non enregistrés** : 1 participant, dont les paroles n'apparaissent pas"),
+        (2, "- **Non enregistrés** : 2 participants, dont les paroles n'apparaissent pas"),
+    ],
+)
+def test_unrecorded_participants_are_counted(
+    session: SessionInfo, count: int, expected: str | None
+) -> None:
+    markdown = render_markdown(replace(session, not_recorded=count), SCENE, PARIS)
+    if expected is None:
+        assert "Non enregistrés" not in markdown
+    else:
+        assert expected in markdown

@@ -28,6 +28,62 @@ def keep_audio(directory: Path) -> None:
     path.write_text(json.dumps(data), encoding="utf-8")
 
 
+def agree_to_keep(directory: Path, users: list[str]) -> None:
+    """Joueurs qui ont accepté, dans la demande d'accord, qu'on garde leur audio."""
+    path = directory / "session.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["keep_audio_users"] = users
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_only_players_who_agreed_have_their_audio_kept(
+    settings: Settings, make_session: Callable[..., Path]
+) -> None:
+    directory = make_session()  # Gaetan (111) et Lyra (222)
+    keep_audio(directory)
+    agree_to_keep(directory, ["111"])
+
+    process_session(
+        directory,
+        settings=settings,
+        transcriber=FakeTranscriber(),
+        publisher=FakePublisher(),
+        audio_loader=fake_loader,
+    )
+
+    kept = archives_root(settings.data_dir) / directory.name
+    assert {path.name for path in (kept / "audio").iterdir()} == {"111"}
+    assert not (directory / "audio").exists()  # l'audio de Lyra est supprimé, pas gardé
+
+
+def test_nobody_agreed_to_keep_audio_means_deletion(
+    settings: Settings, make_session: Callable[..., Path]
+) -> None:
+    directory = make_session()
+    keep_audio(directory)
+    agree_to_keep(directory, [])
+
+    process_session(
+        directory,
+        settings=settings,
+        transcriber=FakeTranscriber(),
+        publisher=FakePublisher(),
+        audio_loader=fake_loader,
+    )
+
+    assert not (archives_root(settings.data_dir) / directory.name).exists()
+    assert not (directory / "audio").exists()
+
+
+def test_manual_archive_respects_choices(
+    settings: Settings, make_session: Callable[..., Path]
+) -> None:
+    directory = make_session()
+    agree_to_keep(directory, [])
+    with pytest.raises(ArchiveError, match="aucun joueur"):
+        archive_session(load_session(directory), settings.data_dir, move_audio=False)
+
+
 def test_flag_is_optional_for_older_sessions(make_session: Callable[..., Path]) -> None:
     assert load_session(make_session()).keep_audio is False
 

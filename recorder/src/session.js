@@ -3,10 +3,14 @@
  * un fichier Ogg/Opus par prise de parole et par personne.
  *
  * Discord envoie un flux séparé par utilisateur : savoir qui parle est donc
- * gratuit et fiable, sans aucune analyse de la voix.
+ * gratuit et fiable, sans aucune analyse de la voix. Seuls les joueurs qui ont
+ * donné leur accord sont enregistrés (voir consent.js) : le flux des autres
+ * n'est jamais écrit sur le disque.
  */
 
 import { createWriteStream } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 import {
@@ -37,9 +41,16 @@ const INACTIVITY_CHECK_MS = 60_000;
  * @typedef {object} SessionSummary
  * @property {EndReason} reason
  * @property {number} durationMs
- * @property {string[]} participantNames
+ * @property {string[]} participantNames  joueurs enregistrés
+ * @property {number} notRecorded  personnes présentes sans accord (refus ou pas de réponse)
  * @property {number} segmentCount
  * @property {boolean} saved  true si session.json a été écrit (prêt à transcrire)
+ */
+
+/**
+ * @typedef {object} ConsentChecker
+ * @property {(userId: string) => boolean} allowsRecording
+ * @property {(userId: string) => boolean} allowsKeepingAudio
  */
 
 /**
@@ -49,28 +60,73 @@ const INACTIVITY_CHECK_MS = 60_000;
  * @property {string} startedBy  joueur qui a lancé l'écoute : lui seul peut l'arrêter
  * @property {string} startedByName  son pseudo sur le serveur, pour les messages
  * @property {boolean} [keepAudio]  conserver l'audio après la transcription (enregistrements/)
+ * @property {ConsentChecker} consents  accords des joueurs, consultés à chaque prise de parole
  * @property {import('./config.js').Config} config
  * @property {(session: RecordingSession, summary: SessionSummary) => Promise<void> | void} onEnd
+ * @property {(channel: import('discord.js').VoiceBasedChannel) => Promise<import('@discordjs/voice').VoiceConnection>} [connect]
+ *   connexion au salon, remplaçable dans les tests
  */
+
+/**
+ * Rejoint le salon et attend que la connexion soit prête.
+ * @param {import('discord.js').VoiceBasedChannel} channel
+ */
+async function connectToChannel(channel) {
+  const connection = joinVoiceChannel({
+    channelId: channel.id,
+    guildId: channel.guild.id,
+    adapterCreator: channel.guild.voiceAdapterCreator,
+    selfDeaf: false, // indispensable : un bot « sourd » ne reçoit aucun audio
+    selfMute: true,
+  });
+  try {
+    await entersState(connection, VoiceConnectionStatus.Ready, READY_TIMEOUT_MS);
+  } catch (error) {
+    connection.destroy();
+    throw new Error(`Impossible de rejoindre le salon vocal en ${READY_TIMEOUT_MS / 1000} secondes.`, {
+      cause: error,
+    });
+  }
+  return connection;
+}
 
 export class RecordingSession {
   /** @type {import('@discordjs/voice').VoiceConnection | null} */
   #connection = null;
   /** @type {Set<Promise<void>>} écritures de fichiers en cours */
   #pendingWrites = new Set();
-  /** @type {Map<string, string>} identifiant -> pseudo sur le serveur */
+  /** @type {Map<string, string>} identifiant -> pseudo sur le serveur (joueurs enregistrés) */
   #participants = new Map();
-  #segmentCount = 0;
+  /** @type {Map<string, number>} identifiant -> nombre de prises de parole écrites */
+  #segmentsByUser = new Map();
+  /** @type {Set<string>} toutes les personnes (hors bots) passées dans le salon */
+  #present = new Set();
+  /** @type {Set<string>} joueurs dont la voix est en cours d'effacement (voir revoke) */
+  #revoking = new Set();
   #lastActivityAt = Date.now();
   /** @type {NodeJS.Timeout | undefined} */
   #inactivityTimer;
   /** @type {Promise<SessionSummary> | null} */
   #stopPromise = null;
   #ownerWatch;
+  #consents;
+  #connect;
 
   /** @param {RecordingSessionOptions} options */
-  constructor({ channel, textChannelId, startedBy, startedByName, keepAudio = false, config, onEnd }) {
+  constructor({
+    channel,
+    textChannelId,
+    startedBy,
+    startedByName,
+    keepAudio = false,
+    consents,
+    config,
+    onEnd,
+    connect = connectToChannel,
+  }) {
     this.channel = channel;
+    this.#consents = consents;
+    this.#connect = connect;
     this.textChannelId = textChannelId;
     this.startedBy = startedBy;
     this.startedByName = startedByName;
@@ -91,7 +147,18 @@ export class RecordingSession {
   }
 
   get segmentCount() {
-    return this.#segmentCount;
+    let total = 0;
+    for (const count of this.#segmentsByUser.values()) total += count;
+    return total;
+  }
+
+  /**
+   * Note la présence d'une personne dans le salon (hors bots), pour compter à la fin
+   * celles qui n'ont pas été enregistrées.
+   * @param {string} userId
+   */
+  noteMember(userId) {
+    if (!this.isStopping) this.#present.add(userId);
   }
 
   get isStopping() {
@@ -122,22 +189,10 @@ export class RecordingSession {
   }
 
   async start() {
-    const connection = joinVoiceChannel({
-      channelId: this.channel.id,
-      guildId: this.channel.guild.id,
-      adapterCreator: this.channel.guild.voiceAdapterCreator,
-      selfDeaf: false, // indispensable : un bot « sourd » ne reçoit aucun audio
-      selfMute: true,
-    });
+    const connection = await this.#connect(this.channel);
     this.#connection = connection;
-
-    try {
-      await entersState(connection, VoiceConnectionStatus.Ready, READY_TIMEOUT_MS);
-    } catch (error) {
-      connection.destroy();
-      throw new Error(`Impossible de rejoindre le salon vocal en ${READY_TIMEOUT_MS / 1000} secondes.`, {
-        cause: error,
-      });
+    for (const member of this.channel.members.values()) {
+      if (!member.user.bot) this.noteMember(member.id);
     }
 
     connection.on(VoiceConnectionStatus.Disconnected, () => {
@@ -178,18 +233,29 @@ export class RecordingSession {
     }
     await Promise.allSettled(this.#pendingWrites);
 
+    // Filet de sécurité : la voix de quelqu'un qui n'est pas (ou plus) d'accord ne quitte
+    // jamais l'enregistreur, même si son retrait n'a pas pu être traité pendant l'écoute
+    for (const userId of this.#present) {
+      if (!this.#consents.allowsRecording(userId)) await this.#erase(userId);
+    }
+
     const endedAt = new Date();
+    const recorded = new Map(
+      [...this.#participants].filter(([userId]) => (this.#segmentsByUser.get(userId) ?? 0) > 0),
+    );
+    const notRecorded = [...this.#present].filter((userId) => !this.#consents.allowsRecording(userId)).length;
     /** @type {SessionSummary} */
     const summary = {
       reason,
       durationMs: endedAt.getTime() - this.startedAt.getTime(),
-      participantNames: [...this.#participants.values()],
-      segmentCount: this.#segmentCount,
+      participantNames: [...recorded.values()],
+      notRecorded,
+      segmentCount: this.segmentCount,
       saved: false,
     };
 
     try {
-      if (this.#segmentCount === 0) {
+      if (this.segmentCount === 0) {
         await removeSessionDir(this.dir);
       } else {
         await writeSessionFile(this.dir, {
@@ -202,8 +268,10 @@ export class RecordingSession {
           started_at: this.startedAt.toISOString(),
           ended_at: endedAt.toISOString(),
           end_reason: reason,
-          participants: Object.fromEntries(this.#participants),
+          participants: Object.fromEntries(recorded),
           keep_audio: this.keepAudio,
+          not_recorded: notRecorded,
+          keep_audio_users: [...recorded.keys()].filter((userId) => this.#consents.allowsKeepingAudio(userId)),
         });
         summary.saved = true;
       }
@@ -211,7 +279,7 @@ export class RecordingSession {
       console.error(`[${this.id}] Impossible d'écrire la session :`, error);
     }
 
-    console.log(`[${this.id}] Écoute terminée (${reason}), ${this.#segmentCount} prises de parole`);
+    console.log(`[${this.id}] Écoute terminée (${reason}), ${summary.segmentCount} prises de parole`);
 
     try {
       await this.onEnd(this, summary);
@@ -246,6 +314,9 @@ export class RecordingSession {
 
     const cachedMember = this.channel.guild.members.cache.get(userId);
     if (cachedMember?.user.bot) return; // bots de musique, etc.
+    this.noteMember(userId);
+    // Pas d'accord : on ne s'abonne même pas à son flux, rien n'est reçu ni écrit
+    if (!this.#consents.allowsRecording(userId) || this.#revoking.has(userId)) return;
 
     const startedAtMs = Date.now();
     this.#touch();
@@ -275,7 +346,7 @@ export class RecordingSession {
     try {
       const filePath = await prepareSegmentPath(this.dir, userId, startedAtMs);
       await pipeline(oggStream, createWriteStream(filePath));
-      this.#segmentCount += 1;
+      this.#segmentsByUser.set(userId, (this.#segmentsByUser.get(userId) ?? 0) + 1);
     } catch (error) {
       console.error(`[${this.id}] Prise de parole perdue pour ${userId} :`, error);
     } finally {
@@ -293,10 +364,41 @@ export class RecordingSession {
     if (cachedMember) return;
     try {
       const member = await this.channel.guild.members.fetch(userId);
-      this.#participants.set(userId, member.displayName);
+      // Entre-temps, le joueur a pu retirer son accord : on ne le remet pas dans la liste
+      if (this.#participants.has(userId)) this.#participants.set(userId, member.displayName);
     } catch {
       // On garde l'identifiant : le transcripteur l'affichera tel quel.
     }
+  }
+
+  /**
+   * Le joueur retire son accord pendant l'écoute : son micro est ignoré dès maintenant
+   * (voir #recordSegment) et ce qu'il a dit depuis le début de la partie est effacé.
+   * @param {string} userId
+   */
+  async revoke(userId) {
+    // Pendant l'effacement, ce joueur n'est pas enregistré, même s'il change déjà d'avis :
+    // un nouveau fichier ne doit pas apparaître dans le dossier qu'on supprime
+    this.#revoking.add(userId);
+    try {
+      // Termine sa prise de parole en cours : le fichier se ferme, puis il est supprimé
+      this.#connection?.receiver.subscriptions.get(userId)?.destroy();
+      await Promise.allSettled([...this.#pendingWrites]);
+      await this.#erase(userId);
+    } finally {
+      this.#revoking.delete(userId);
+    }
+    console.log(`[${this.id}] Accord retiré : la voix de ${userId} est effacée de cette partie`);
+  }
+
+  /**
+   * Oublie tout ce qui a été enregistré de ce joueur pendant la session.
+   * @param {string} userId
+   */
+  async #erase(userId) {
+    this.#participants.delete(userId);
+    this.#segmentsByUser.delete(userId);
+    await rm(path.join(this.dir, 'audio', userId), { recursive: true, force: true });
   }
 
   #touch() {

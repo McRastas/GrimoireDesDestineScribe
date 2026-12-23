@@ -8,6 +8,7 @@ import logging
 from collections.abc import Sequence
 
 from .config import ConfigError, Settings
+from .consents import ConsentFormatError, load_consents
 from .pipeline import process_pending, process_session
 from .publish import Publisher, WebhookPublisher
 from .storage import sessions_root
@@ -65,6 +66,12 @@ def run(args: argparse.Namespace) -> int:
         settings = Settings.from_env()
     except ConfigError as exc:
         logger.error("Configuration invalide : %s", exc)
+        return 2
+    try:
+        # Vérifié d'emblée : sans les choix des joueurs, aucune session ne peut être traitée
+        load_consents(settings.data_dir)
+    except ConsentFormatError as exc:
+        logger.error("%s", exc)
         return 2
 
     publisher: Publisher | None = None

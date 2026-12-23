@@ -5,11 +5,14 @@
 import { generateDependencyReport } from '@discordjs/voice';
 import { Client, DiscordAPIError, Events, GatewayIntentBits, RESTJSONErrorCodes } from 'discord.js';
 
-import { commandDefinitions, createCommandHandler, replyError } from './commands.js';
+import { CONSENT_BUTTON_PREFIX, commandDefinitions, createCommandHandler, replyError } from './commands.js';
 import { loadConfig } from './config.js';
+import { ConsentRegistry } from './consent.js';
 
 const config = loadConfig();
-const commands = createCommandHandler(config);
+// Un fichier d'accords illisible arrête le démarrage (voir consent.js)
+const consents = await ConsentRegistry.load(config.dataDir);
+const commands = createCommandHandler(config, consents);
 
 const client = new Client({
   // GuildVoiceStates suffit pour connaître les membres présents dans les salons vocaux :
@@ -58,6 +61,13 @@ function explainRegistrationError(error) {
 }
 
 client.on(Events.InteractionCreate, (interaction) => {
+  if (interaction.isButton() && interaction.customId.startsWith(CONSENT_BUTTON_PREFIX)) {
+    commands.handleButton(interaction).catch(async (error) => {
+      console.error("Erreur sur un bouton de la demande d'accord :", error);
+      await replyError(interaction, "Ton choix n'a pas pu être enregistré : réessaie dans un instant.").catch(() => {});
+    });
+    return;
+  }
   if (!interaction.isChatInputCommand()) return;
   commands.handle(interaction).catch(async (error) => {
     console.error(`Erreur dans /${interaction.commandName} :`, error);
@@ -65,7 +75,7 @@ client.on(Events.InteractionCreate, (interaction) => {
   });
 });
 
-// Départ du joueur qui a lancé l'écoute (voir ownership.js)
+// Départ du joueur qui a lancé l'écoute (voir ownership.js), arrivées et départs dans le salon
 client.on(Events.VoiceStateUpdate, (oldState, newState) => {
   commands.onVoiceStateUpdate(oldState, newState);
 });

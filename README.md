@@ -12,12 +12,16 @@ Bot compagnon de [GrimoireDesDestineBOT](https://github.com/McRastas/GrimoireDes
 ┌────────────────────────────────┐            ┌──────────────────────────────────────┐
 │ recorder (Node.js)             │            │ transcriber (Python)                 │
 │ /ecoute-debut → rejoint le     │  data/     │ faster-whisper sur chaque fichier    │
-│ salon, un fichier Ogg par      │ ─────────▶ │ → répliques triées par heure         │
-│ prise de parole et par joueur  │ sessions/  │ → chronique Markdown                 │
-│ /ecoute-fin ou 30 min de       │            │ → publication par webhook Discord    │
-│ silence → session.json         │            │ → suppression de l'audio             │
+│ salon, demande l'accord, un    │ ─────────▶ │ → répliques triées par heure         │
+│ fichier Ogg par prise de       │ sessions/  │ → chronique Markdown                 │
+│ parole des joueurs d'accord    │ accords    │ → publication par webhook Discord    │
+│ /ecoute-fin ou 30 min de       │            │ → suppression de l'audio             │
+│ silence → session.json         │            │                                      │
 └────────────────────────────────┘            └──────────────────────────────────────┘
 ```
+
+- **Personne n'est enregistré sans son accord** : chaque joueur répond une fois, par un
+  bouton ; sans réponse, sa voix n'est même pas reçue (voir « Demande d'accord »).
 
 - **Savoir qui parle est gratuit** : Discord envoie un flux audio séparé pour chaque personne.
 - **Transcription par lots** : Whisper traite toujours des fenêtres de 30 secondes, donc une
@@ -134,10 +138,11 @@ durer plus de 10 heures. Deux protections le permettent :
 
 | Commande | Effet |
 |---|---|
-| `/ecoute-debut` | Le Scribe rejoint ton salon vocal et l'annonce publiquement : tu deviens responsable de l'écoute |
-| `/ecoute-debut conserver:True` | Pareil, mais l'audio est conservé dans `data/enregistrements/` après la transcription (annoncé publiquement) |
+| `/ecoute-debut` | Le Scribe rejoint ton salon vocal et l'annonce publiquement, avec la demande d'accord : tu deviens responsable de l'écoute |
+| `/ecoute-debut conserver:True` | Pareil, mais l'audio des joueurs qui l'acceptent est conservé dans `data/enregistrements/` après la transcription |
 | `/ecoute-fin` | Arrête l'écoute et sauvegarde la session (réservé à celui qui l'a lancée) |
-| `/ecoute-statut` | Durée, lanceur, participants et nombre de prises de parole (visible par toi seul) |
+| `/ecoute-statut` | Durée, lanceur, joueurs enregistrés ou non, nombre de prises de parole (visible par toi seul) |
+| `/ecoute-accord` | Voir ou changer ton accord, à tout moment (visible par toi seul) |
 
 Une seule écoute à la fois par serveur, sous la responsabilité du joueur qui l'a lancée :
 
@@ -150,6 +155,43 @@ Une seule écoute à la fois par serveur, sous la responsabilité du joueur qui 
 L'écoute s'arrête aussi toute seule après `SCRIBE_INACTIVITY_MINUTES` minutes sans personne
 qui parle, si le bot est sorti du salon, ou si le conteneur est arrêté (la session en cours
 est alors sauvegardée). Avec `SCRIBE_ROLE_ID`, seul ce rôle peut lancer l'écoute.
+
+### Demande d'accord
+
+L'annonce de début d'écoute porte deux boutons, **J'accepte** et **Je refuse**, de la même
+couleur pour ne mettre aucun choix en avant :
+
+```text
+🎙️ Le Scribe écoute #Taverne, à la demande de Rasta
+Pour la chronique, j'ai besoin de ton accord : sans réponse, ta voix n'est pas enregistrée.
+Ton choix vaut pour les prochaines parties, et /ecoute-accord permet de le changer à tout moment.
+Les fichiers audio sont supprimés après la transcription.
+🎙️ Enregistrés : Rasta, Bill
+🔇 Non enregistrés : 2 personnes
+Arrêt : /ecoute-fin par Rasta, son départ du salon, ou 30 minutes de silence.
+[ J'accepte ]  [ Je refuse ]
+```
+
+- **Sans réponse, pas d'enregistrement** : le Scribe ne s'abonne même pas au flux audio de
+  la personne, rien n'est reçu ni écrit sur le disque.
+- **Les refus ne sont jamais nommés** : l'annonce, mise à jour à chaque réponse, arrivée ou
+  départ, ne montre que leur nombre. Chaque réponse n'est visible que par celui qui clique.
+- **Le choix est retenu** d'une partie à l'autre, dans `data/accords.json`. Les personnes
+  présentes qui n'ont jamais répondu sont mentionnées une fois par écoute, y compris celles
+  qui arrivent en cours de route.
+- **Lancer l'écoute vaut accord** pour celui qui la lance (et, avec `conserver:True`, accord
+  pour qu'on garde son audio).
+- **Garder l'audio est un second choix** : quand l'écoute est lancée avec `conserver:True`,
+  « J'accepte » propose ensuite « Garder aussi mon audio » ou « Supprimer mon audio après la
+  transcription ». Seul l'audio des joueurs qui l'acceptent est conservé.
+- **Se rétracter est aussi simple que d'accepter**, avec le même bouton ou `/ecoute-accord`,
+  et prend effet tout de suite :
+  - pendant l'écoute, le micro est ignoré et tout ce qu'il a dit depuis le début de la
+    partie est effacé ;
+  - les parties pas encore retranscrites sont retranscrites sans lui (le transcripteur relit
+    `accords.json` avant de transcrire, puis juste avant de publier) ;
+  - son audio déjà conservé est supprimé au passage de nuit suivant ;
+  - les chroniques déjà publiées ne changent pas : à supprimer à la main si besoin.
 
 ### Commandes utiles du transcripteur
 
@@ -185,6 +227,13 @@ Le tavernier pose sa chope et vous attend. (Rasta)
 ligne par réplique avec son heure (`**[21:20] Rasta** : Vous arrivez…`). Le réglage vaut pour
 les prochaines transcriptions : pour refaire une chronique déjà écrite, supprimer son
 `transcript.md`.
+
+Quand deux joueurs parlent en même temps, chacun garde sa ligne, dans l'ordre où ils ont
+commencé, et celui qui coupe la parole est marqué : `J'attaque ! (Bill, en même temps)`.
+Une réplique qui commence moins d'une seconde avant la fin d'une autre n'est pas marquée :
+c'est l'imprécision normale des horodatages. En tête de chronique, une ligne
+`Non enregistrés : 2 participants, dont les paroles n'apparaissent pas` rappelle que des
+personnes présentes n'ont pas donné leur accord : la conversation peut sembler trouée.
 
 ## Choix du modèle Whisper (Raspberry Pi 5)
 
@@ -287,10 +336,11 @@ Pour refaire des essais sur de vraies parties (nouveaux modèles, nouveaux régl
 sessions peuvent être conservées dans `data/enregistrements/`. Rien de ce dossier n'est
 jamais traité ni supprimé automatiquement, et le banc d'essai y cherche aussi les sessions.
 
-- **Au lancement** : `/ecoute-debut conserver:True`. L'annonce publique le précise. Après
-  publication de la chronique, l'audio est déplacé dans `enregistrements/` au lieu d'être
-  supprimé. En cas de problème lors du déplacement (disque plein…), l'audio est laissé en
-  place, jamais supprimé.
+- **Au lancement** : `/ecoute-debut conserver:True`. L'annonce publique le précise, et chaque
+  joueur choisit pour son propre audio (voir « Demande d'accord »). Après publication de la
+  chronique, l'audio des joueurs qui l'ont accepté est déplacé dans `enregistrements/`, celui
+  des autres est supprimé. En cas de problème lors du déplacement (disque plein…), l'audio
+  est laissé en place, jamais supprimé.
 - **Après coup**, pour une session encore dans `sessions/` avec son audio (copie,
   l'original continue son traitement normal) :
 
@@ -299,21 +349,37 @@ docker compose run --rm --entrypoint python transcriber -m scribe_transcriber.ar
 docker compose run --rm --entrypoint python transcriber -m scribe_transcriber.archive --list
 ```
 
+La copie après coup respecte aussi les choix : seul l'audio des joueurs qui ont accepté
+qu'on le garde est copié.
+
 Place occupée : environ 50 à 100 Mo par partie de 3 heures, selon le débit du salon et le
 temps de parole. Pour libérer de la place, supprimer le dossier de la session dans
-`data/enregistrements/`.
+`data/enregistrements/`. Le seul effacement automatique dans ce dossier concerne l'audio d'un
+joueur qui refuse ensuite d'être enregistré. Un joueur qui veut seulement retirer son audio
+déjà conservé, sans refuser l'enregistrement, le demande au meneur.
 
 ## Confidentialité
 
 Enregistrer des voix est un traitement de données personnelles (règlement général sur la
-protection des données) :
+protection des données), et enregistrer quelqu'un à son insu est puni par le Code pénal
+(article 226-1). Le Scribe est construit pour que l'accord soit libre, précis, éclairé et
+donné par un geste clair :
 
-- prévenir les joueurs avant la première session et obtenir leur accord ;
-- le Scribe annonce publiquement chaque début d'écoute ;
-- l'audio est supprimé dès que la chronique est publiée (`SCRIBE_KEEP_AUDIO=false`), sauf
-  pour les parties lancées avec `conserver:True`, ce que l'annonce publique précise ;
-  conserver une partie demande l'accord des joueurs présents ;
+- chaque début d'écoute est annoncé publiquement, avec la demande d'accord ;
+- sans réponse, personne n'est enregistré : l'absence de refus ne vaut pas accord ;
+- `data/accords.json` garde l'historique daté de chaque choix : c'est la preuve que
+  l'accord a été donné, et quand ;
+- se rétracter est aussi simple que d'accepter, et efface ce qui n'est pas encore publié ;
+- l'audio est supprimé dès que la chronique est publiée, sauf celui des joueurs qui ont
+  accepté qu'on le garde pour une partie lancée avec `conserver:True` ;
+- **pour un joueur mineur, l'accord doit venir de ses parents** : le bouton ne suffit pas,
+  le meneur le recueille à part avant la première partie ;
+- prévenir les joueurs avant la première partie reste une bonne pratique : le bouton
+  confirme un accord, il ne remplace pas l'explication ;
 - le dossier `data/` n'est jamais versionné (voir `.gitignore`).
+
+`SCRIBE_KEEP_AUDIO=true` (réglage de dépannage) laisse l'audio en place après publication,
+pour tous les joueurs : à réserver aux essais entre personnes d'accord.
 
 ## Contrat de données
 
@@ -323,6 +389,7 @@ Toute modification se fait des deux côtés, en augmentant `schema_version`.
 ```
 data/                                      ou SCRIBE_DATA_PATH
 ├── glossaire.txt                          optionnel
+├── accords.json                           choix des joueurs, écrit par l'enregistreur
 ├── sessions/<AAAA-MM-JJ_HH-MM-SS>_<idSalon>/
 │   ├── audio/<idUtilisateur>/<débutEnMs>.ogg   une prise de parole (Opus dans Ogg)
 │   ├── session.json                            écrit à la fin par l'enregistreur
@@ -346,13 +413,47 @@ data/                                      ou SCRIBE_DATA_PATH
   "ended_at": "2026-12-18T22:12:00.000Z",
   "end_reason": "command | inactivity | disconnected | owner-left | shutdown",
   "participants": { "idUtilisateur": "Pseudo sur le serveur" },
-  "keep_audio": false
+  "keep_audio": false,
+  "not_recorded": 2,
+  "keep_audio_users": ["idUtilisateur"]
 }
 ```
 
-`keep_audio` est facultatif (absent des sessions plus anciennes, il vaut alors `false`) :
-c'est pourquoi son ajout n'a pas changé `schema_version`. `end_reason` vaut `owner-left`
-quand le joueur qui a lancé l'écoute a quitté le salon.
+`keep_audio`, `not_recorded` et `keep_audio_users` sont facultatifs : absents des sessions
+plus anciennes, ils valent `false`, `0` et « tous les joueurs ». C'est pourquoi leur ajout
+n'a pas changé `schema_version`. `end_reason` vaut `owner-left` quand le joueur qui a lancé
+l'écoute a quitté le salon.
+
+- `participants` ne contient que les joueurs enregistrés ;
+- `not_recorded` compte les personnes présentes sans accord (refus ou pas de réponse) ;
+- `keep_audio_users` liste les joueurs qui acceptent qu'on garde leur audio.
+
+Le transcripteur réécrit ces trois champs quand un joueur se rétracte avant la publication :
+il le retire de `participants` et de `keep_audio_users`, et l'ajoute à `not_recorded`.
+
+`accords.json` (version 1), écrit par l'enregistreur à chaque réponse :
+
+```json
+{
+  "schema_version": 1,
+  "users": {
+    "idUtilisateur": {
+      "name": "Pseudo au moment du dernier choix",
+      "record": true,
+      "keep_audio": false,
+      "history": [
+        { "at": "2026-12-23T15:00:00.000Z", "record": true, "keep_audio": false, "via": "bouton" }
+      ]
+    }
+  }
+}
+```
+
+`record` et `keep_audio` donnent le dernier choix, qui seul compte ; `history` garde tous les
+choix, datés, avec leur origine (`bouton`, `lancement de l'écoute`). Un joueur absent du
+fichier n'a jamais répondu. Un fichier illisible empêche l'enregistreur de démarrer et le
+transcripteur de traiter les sessions : mieux vaut s'arrêter que risquer d'enregistrer ou de
+publier quelqu'un qui a refusé.
 
 Une session sans `session.json` est en cours d'enregistrement : le transcripteur l'ignore.
 
