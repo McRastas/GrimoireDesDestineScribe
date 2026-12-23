@@ -12,6 +12,8 @@ données ») : toute modification se fait des deux côtés.
             session.json            écrit par l'enregistreur : la session est terminée
             transcript.md           écrit par le transcripteur
             .published              la chronique a été publiée sur Discord
+        essais/<session_id>_<modèle>.md
+            chroniques d'essai (commande scribe-essai) : jamais publiées
         enregistrements/<session_id>/
             enregistrements conservés (même contenu, sans .published) : jamais traités,
             utilisables par le banc d'essai ; seul l'audio d'un joueur qui refuse ensuite
@@ -23,6 +25,7 @@ from pathlib import Path
 # Sous-dossiers de data/
 SESSIONS_DIRNAME = "sessions"  # sessions terminées, en attente ou déjà publiées
 ARCHIVES_DIRNAME = "enregistrements"  # sessions conservées pour le banc d'essai
+TRIALS_DIRNAME = "essais"  # chroniques d'essai, jamais publiées
 AUDIO_DIRNAME = "audio"  # dans une session : un sous-dossier par joueur
 
 # Fichiers
@@ -42,6 +45,11 @@ def archives_root(data_dir: Path) -> Path:
     return data_dir / ARCHIVES_DIRNAME
 
 
+def trials_root(data_dir: Path) -> Path:
+    """Dossier des chroniques d'essai (commande ``scribe-essai``)."""
+    return data_dir / TRIALS_DIRNAME
+
+
 def find_session_dir(data_dir: Path, name: str) -> Path | None:
     """Dossier d'une session, en cours de traitement ou conservée ; None si introuvable.
 
@@ -55,6 +63,22 @@ def find_session_dir(data_dir: Path, name: str) -> Path | None:
     ]
     with_audio = [candidate for candidate in candidates if has_audio(candidate)]
     return (with_audio or candidates or [None])[0]
+
+
+def audio_sessions(data_dir: Path) -> dict[str, Path]:
+    """Sessions qui ont encore leur audio, en attente ou conservées : nom -> dossier.
+
+    Si une session a de l'audio aux deux endroits, c'est le dossier de ``sessions/`` qui
+    est donné, comme ``find_session_dir``.
+    """
+    found: dict[str, Path] = {}
+    for root in (sessions_root(data_dir), archives_root(data_dir)):
+        if not root.is_dir():
+            continue
+        for directory in sorted(root.iterdir()):
+            if (directory / SESSION_FILE).is_file() and has_audio(directory):
+                found.setdefault(directory.name, directory)
+    return dict(sorted(found.items()))
 
 
 def has_audio(directory: Path) -> bool:

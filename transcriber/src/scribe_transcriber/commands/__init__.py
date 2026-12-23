@@ -4,6 +4,7 @@
 |-----------------------|----------------|-------------------------------------------------|
 | ``scribe-transcriber`` | ``nightly``    | passage de nuit : transcrire et publier          |
 | ``scribe-archive``    | ``archive``    | conserver des sessions, ou les lister            |
+| ``scribe-essai``      | ``trial``      | retranscrire une session sans rien publier       |
 | ``scribe-glossary``   | ``glossary``   | voir ce que Whisper retient du glossaire         |
 | ``scribe-benchmark``  | ``benchmark``  | comparer des modèles sur un texte lu             |
 | ``scribe-vote``       | ``vote``       | voter entre les transcriptions de plusieurs modèles |

@@ -64,12 +64,17 @@ def _log_levels(session: SessionInfo, levels: dict[str, float]) -> None:
     logger.info("Volume d'origine par joueur (ramené à %.0f dB) : %s", TARGET_DBFS, described)
 
 
-def build_transcript(
+def render_chronicle(
     session: SessionInfo,
     settings: Settings,
     transcriber: Transcriber,
     audio_loader: AudioLoader = load_audio,
-) -> Path:
+) -> str:
+    """Chronique Markdown d'une session : transcrit tout son audio et met en page.
+
+    N'écrit rien : le passage de nuit range le résultat dans ``transcript.md``
+    (``build_transcript``), un essai dans ``data/essais/`` (commande ``scribe-essai``).
+    """
     segments = list_segments(session)
     logger.info("Session %s : %d prises de parole à transcrire", session.session_id, len(segments))
     leveler = LevelingLoader(audio_loader) if settings.normalize_volume else None
@@ -77,9 +82,19 @@ def build_transcript(
     if leveler is not None:
         _log_levels(session, leveler.levels_by_speaker())
     utterances = merge_consecutive(build_utterances(session, transcribed), settings.merge_gap)
-    markdown = render_markdown(
+    return render_markdown(
         session, utterances, settings.timezone, block_minutes=settings.block_minutes
     )
+
+
+def build_transcript(
+    session: SessionInfo,
+    settings: Settings,
+    transcriber: Transcriber,
+    audio_loader: AudioLoader = load_audio,
+) -> Path:
+    """Transcrit la session et écrit sa chronique dans son ``transcript.md``."""
+    markdown = render_chronicle(session, settings, transcriber, audio_loader)
     return write_transcript(session, markdown)
 
 

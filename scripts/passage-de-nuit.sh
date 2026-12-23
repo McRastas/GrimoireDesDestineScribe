@@ -6,32 +6,18 @@
 #   3. transcrit et publie ;
 #   4. relance ces conteneurs, même si la transcription a échoué.
 #
-# Un seul passage à la fois : réglé pour la qualité, un passage peut durer plus de 10 heures,
-# et le cron suivant (ou un lancement à la main) ne doit pas en démarrer un second.
+# Un seul calcul à la fois : réglé pour la qualité, un passage peut durer plus de 10 heures,
+# et le cron suivant (ou un essai lancé à la main) ne doit pas en démarrer un second.
 #
 # Les arguments sont transmis au transcripteur (par exemple --dry-run).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+# shellcheck source=scripts/commun.sh
+source scripts/commun.sh
 
-log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
-
-# Lecture d'une variable du .env sans l'exécuter (plus sûr que « source .env »)
-env_value() {
-    local line
-    line=$(grep -E "^$1=" .env 2>/dev/null | tail -n 1 || true)
-    printf '%s' "${line#*=}"
-}
-
-data_dir=$(env_value SCRIBE_DATA_PATH)
-data_dir=${data_dir:-./data}
-pause_containers=$(env_value SCRIBE_PAUSE_CONTAINERS)
-
-# Verrou tenu jusqu'à la fin du script (descripteur 9), libéré automatiquement par le
-# système même si le script est tué : jamais de verrou orphelin à supprimer à la main
-exec 9>"$data_dir/.passage-de-nuit.lock"
-if ! flock --nonblock 9; then
-    log "Un passage est déjà en cours : rien à faire."
+if ! take_lock; then
+    log "Un passage ou un essai est déjà en cours : rien à faire."
     exit 0
 fi
 
@@ -45,27 +31,7 @@ if ((pending == 0)); then
 fi
 log "$pending session(s) en attente."
 
-stopped=()
-restart_paused() {
-    local container
-    for container in "${stopped[@]}"; do
-        if docker start "$container" >/dev/null; then
-            log "Relancé : $container"
-        else
-            log "ÉCHEC de la relance de $container : à relancer à la main (docker start $container)"
-        fi
-    done
-}
-# Exécuté dans tous les cas à la sortie : succès, échec ou interruption
-trap restart_paused EXIT
-
-for container in $pause_containers; do
-    if [[ $(docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null) == "true" ]]; then
-        docker stop "$container" >/dev/null
-        stopped+=("$container")
-        log "Arrêté pour libérer la mémoire : $container"
-    fi
-done
+pause_containers
 
 # Hors ligne : les modèles sont déjà sur le disque. Aucune dépendance à Hugging Face ni au
 # réseau pendant la nuit (le banc d'essai et les téléchargements manuels restent en ligne).

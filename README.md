@@ -334,7 +334,8 @@ Pour mesurer l'effet d'un réglage : relire le même texte et relancer le banc d
 
 Pour refaire des essais sur de vraies parties (nouveaux modèles, nouveaux réglages), des
 sessions peuvent être conservées dans `data/enregistrements/`. Rien de ce dossier n'est
-jamais traité ni supprimé automatiquement, et le banc d'essai y cherche aussi les sessions.
+jamais publié, et les essais (voir plus bas) comme le banc d'essai y cherchent aussi les
+sessions.
 
 - **Au lancement** : `/ecoute-debut conserver:True`. L'annonce publique le précise, et chaque
   joueur choisit pour son propre audio (voir « Demande d'accord »). Après publication de la
@@ -357,6 +358,41 @@ temps de parole. Pour libérer de la place, supprimer le dossier de la session d
 `data/enregistrements/`. Le seul effacement automatique dans ce dossier concerne l'audio d'un
 joueur qui refuse ensuite d'être enregistré. Un joueur qui veut seulement retirer son audio
 déjà conservé, sans refuser l'enregistrement, le demande au meneur.
+
+### Retranscrire une session enregistrée (essai)
+
+Pour voir ce que donnerait un autre modèle, un nouveau glossaire ou d'autres tranches sur
+une vraie partie, `scripts/essai.sh` retranscrit une session qui a encore son audio,
+conservée ou en attente. La chronique est écrite dans `data/essais/<session>_<modèle>.md`,
+exactement comme elle serait publiée, mais **rien n'est publié** et la chronique de la
+session n'est pas touchée : on peut recommencer autant de fois qu'on veut.
+
+```bash
+# Sessions qui ont encore leur audio
+scripts/essai.sh --list
+
+# Essai avec les réglages du .env (-v : chaque phrase dès qu'elle est reconnue)
+scripts/essai.sh 2026-12-21_17-07-38_1241702818893660221 -v
+
+# Le même essai avec un réglage changé, le temps de l'essai seulement
+scripts/essai.sh -e SCRIBE_WHISPER_MODEL=small 2026-12-21_17-07-38_1241702818893660221
+scripts/essai.sh -e SCRIBE_BLOCK_MINUTES=10 2026-12-21_17-07-38_1241702818893660221
+
+# Lire le résultat
+less data/essais/2026-12-21_17-07-38_1241702818893660221_large-v3-turbo.md
+```
+
+Le nom du fichier contient le modèle : les essais de plusieurs modèles se comparent côte à
+côte. Pour tester un glossaire, modifier `data/glossaire.txt`, puis relancer l'essai.
+
+Comme le passage de nuit, le script arrête les conteneurs de `SCRIBE_PAUSE_CONTAINERS`
+pendant le calcul (et les relance, même en cas d'échec ou de Ctrl+C), et un seul calcul
+tourne à la fois. Un essai dure autant que la transcription de nuit, soit 2 à 3 heures
+pour une partie de 3 heures avec `large-v3-turbo` : mieux vaut le lancer en journée, car
+un essai encore en cours à l'heure du passage de nuit décale celui-ci au lendemain.
+
+Les refus s'appliquent aussi aux essais : la voix d'un joueur qui a refusé d'être
+enregistré n'est jamais retranscrite.
 
 ## Confidentialité
 
@@ -506,7 +542,12 @@ transcriber/src/scribe_transcriber/   Python : la nuit
 ├── transcription/                 Whisper, texte d'amorce, nettoyage du texte
 ├── chronicle/                     ordre de la conversation, Markdown, publication
 ├── bench/                         mesures pour choisir un modèle
-└── commands/                      une commande par fichier (scribe-archive, scribe-vote…)
+└── commands/                      une commande par fichier (scribe-archive, scribe-essai…)
+
+scripts/                           sur la Pi, à la main ou par cron
+├── passage-de-nuit.sh             transcrire et publier les sessions en attente
+├── essai.sh                       retranscrire une session sans rien publier
+└── commun.sh                      verrou, conteneurs mis en pause, journal
 ```
 
 Les règles qui guident ce découpage :

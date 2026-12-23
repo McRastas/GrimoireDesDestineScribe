@@ -23,16 +23,19 @@ from .consents import (
     purge_refused_audio,
 )
 from .layout import (
+    ARCHIVES_DIRNAME,
     AUDIO_DIRNAME,
     CONSENT_FILE,
     PUBLISHED_MARKER,
     SESSION_FILE,
     TRANSCRIPT_FILE,
     archives_root,
+    audio_sessions,
     audio_user_dirs,
     find_session_dir,
     has_audio,
     sessions_root,
+    trials_root,
 )
 from .sessions import (
     SessionFormatError,
@@ -48,6 +51,7 @@ from .sessions import (
 
 # Liste explicite de ce que le paquet offre : c'est son « contrat » avec le reste du code
 __all__ = [
+    "ARCHIVES_DIRNAME",
     "AUDIO_DIRNAME",
     "CONSENT_FILE",
     "PUBLISHED_MARKER",
@@ -60,6 +64,7 @@ __all__ = [
     "apply_latest_choices",
     "archive_session",
     "archives_root",
+    "audio_sessions",
     "audio_user_dirs",
     "audio_users_to_keep",
     "find_pending_sessions",
@@ -73,6 +78,7 @@ __all__ = [
     "purge_refused_audio",
     "sessions_root",
     "transcript_path",
+    "trials_root",
     "update_session_file",
     "write_transcript",
 ]

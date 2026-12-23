@@ -31,6 +31,7 @@ dev = [
 [project.scripts]
 scribe-transcriber = "scribe_transcriber.commands.nightly:main"
 scribe-archive = "scribe_transcriber.commands.archive:main"
+scribe-essai = "scribe_transcriber.commands.trial:main"
 scribe-glossary = "scribe_transcriber.commands.glossary:main"
 scribe-benchmark = "scribe_transcriber.commands.benchmark:main"
 scribe-vote = "scribe_transcriber.commands.vote:main"
