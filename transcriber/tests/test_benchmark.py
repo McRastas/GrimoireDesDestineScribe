@@ -11,10 +11,10 @@ from scribe_transcriber.bench import (
     normalize_words,
     word_error_rate,
 )
-from scribe_transcriber.bench.benchmark import short_name
 from scribe_transcriber.commands.benchmark import _worker_command
 from scribe_transcriber.config import Settings
 from scribe_transcriber.storage import load_session, mark_published, purge_audio
+from scribe_transcriber.transcription import short_name
 
 
 def test_normalize_ignores_case_and_punctuation() -> None:
@@ -43,7 +43,7 @@ def test_word_error_rate(reference: str, hypothesis: str, expected: float) -> No
     assert word_error_rate(reference, hypothesis) == pytest.approx(expected)
 
 
-def testshort_name() -> None:
+def test_short_name() -> None:
     assert short_name("small") == "small"
     assert short_name("/models/fr-dec4/ctranslate2") == "fr-dec4"
     assert short_name("/models/mon-modele") == "mon-modele"

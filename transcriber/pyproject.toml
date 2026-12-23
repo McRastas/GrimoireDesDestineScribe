@@ -60,3 +60,6 @@ select = [
     "PTH",     # pathlib plutôt que os.path
     "RUF",     # règles propres à Ruff
 ]
+# Caractères voulus, que Ruff prendrait sinon pour un trait d'union tapé par erreur :
+# le tiret des tranches horaires de la chronique (« 18:10 – 18:15 »)
+allowed-confusables = ["–"]

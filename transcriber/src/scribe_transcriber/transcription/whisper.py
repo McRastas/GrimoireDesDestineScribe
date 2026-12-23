@@ -8,6 +8,7 @@ import logging
 import os
 import time
 from collections.abc import Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
@@ -30,6 +31,15 @@ logger = logging.getLogger(__name__)
 
 
 logger = logging.getLogger(__name__)
+
+
+def short_name(model: str) -> str:
+    """Nom court d'un modèle, pour un nom de fichier ou un tableau :
+    « /models/fr-dec4/ctranslate2 » → « fr-dec4 », « large-v3-turbo » reste tel quel."""
+    path = Path(model)
+    if len(path.parts) > 1:
+        return path.parent.name if path.name == "ctranslate2" else path.name
+    return model
 
 
 class ModelLoadError(RuntimeError):

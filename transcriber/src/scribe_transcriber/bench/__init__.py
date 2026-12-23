@@ -13,7 +13,6 @@ from .benchmark import (
     format_table,
     run_one_model,
     segments_for,
-    short_name,
     vote_result,
 )
 from .metrics import align_words, normalize_words, word_error_rate
@@ -27,7 +26,6 @@ __all__ = [
     "normalize_words",
     "run_one_model",
     "segments_for",
-    "short_name",
     "vote",
     "vote_result",
     "word_error_rate",

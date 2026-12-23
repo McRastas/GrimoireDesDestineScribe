@@ -23,11 +23,11 @@ from ..bench import (
     format_table,
     run_one_model,
     segments_for,
-    short_name,
     vote_result,
     word_error_rate,
 )
 from ..config import ConfigError, Settings
+from ..transcription import short_name
 
 logger = logging.getLogger(__name__)
 

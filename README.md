@@ -211,29 +211,55 @@ retentée au passage suivant ; rien n'est supprimé tant que la publication n'a 
 
 ### Format de la chronique
 
-Les répliques sont groupées par tranches de 5 minutes, calées sur l'horloge ; les tranches
-sans réplique sont sautées :
+La chronique est faite pour être lue, et pour être reprise ensuite par une intelligence
+artificielle (correction des noms propres, récit) : des tranches horaires pour s'y
+retrouver, et chaque réplique avec son heure de début et de fin, à la seconde.
 
 ```text
-**[21:20 - 21:25]**
-Vous arrivez devant la Sirène Rieuse, à Luskan. (Rasta)
-Je frappe trois fois à la porte. (Bill)
+# Chronique du 21/12/2026 — COMPLOT
 
-**[21:25 - 21:30]**
-Le tavernier pose sa chope et vous attend. (Rasta)
+- Début : 18:07:38
+- Fin : 18:43:12
+- Durée : 35 min
+- Participants : Ohko, McRastas
+- Répliques : 127
+- Langue : Français
+- Modèle de transcription : large-v3-turbo
+
+---
+
+## 18:10 – 18:15
+
+**[18:12:25 → 18:12:53] Ohko**
+Tu as entendu parler de ces histoires d'enfants qui font des blagues ?
+
+**[18:12:52 → 18:12:59] McRastas**
+[Chevauchement avec Ohko : 1 seconde]
+Oui, quelques petites blagues de gamins, rien de grave.
 ```
 
-`SCRIBE_BLOCK_MINUTES` règle la taille des tranches (de 1 à 180 minutes) ; `0` revient à une
-ligne par réplique avec son heure (`**[21:20] Rasta** : Vous arrivez…`). Le réglage vaut pour
-les prochaines transcriptions : pour refaire une chronique déjà écrite, supprimer son
-`transcript.md`.
+- **Tranches** : calées sur l'horloge ; celles sans réplique sont sautées.
+  `SCRIBE_BLOCK_MINUTES` règle leur taille (de 1 à 180 minutes) ; `0` les supprime, et les
+  répliques se suivent simplement.
+- **Chevauchements** : quand quelqu'un commence à parler alors qu'un autre parle encore, sa
+  réplique le signale, avec la durée pendant laquelle les voix se sont superposées. Une
+  réplique qui commence moins d'une seconde avant la fin d'une autre n'est pas marquée :
+  les horodatages de Whisper sont précis à une seconde près environ.
+- **Répliques fusionnées** : les phrases d'un même joueur séparées de moins de 4 secondes,
+  sans personne entre elles, forment une seule réplique (une phrase coupée par une
+  respiration). `SCRIBE_MERGE_GAP_SECONDS` règle cet écart ; une petite valeur comme `0.1`
+  garde presque toutes les phrases séparées.
+- **Non enregistrés** : la ligne `Non enregistrés : 2 participants, dont les paroles
+  n'apparaissent pas` rappelle que des personnes présentes n'ont pas donné leur accord :
+  la conversation peut sembler trouée.
+- **Texte brut** : c'est celui de Whisper, seulement débarrassé de ses défauts connus
+  (hésitations, phrases inventées sur les silences, répétitions en boucle). Aucune
+  correction de fond à cette étape : corriger les noms propres ou reconstituer le récit
+  relève d'un second traitement, avec le contexte de la campagne.
 
-Quand deux joueurs parlent en même temps, chacun garde sa ligne, dans l'ordre où ils ont
-commencé, et celui qui coupe la parole est marqué : `J'attaque ! (Bill, en même temps)`.
-Une réplique qui commence moins d'une seconde avant la fin d'une autre n'est pas marquée :
-c'est l'imprécision normale des horodatages. En tête de chronique, une ligne
-`Non enregistrés : 2 participants, dont les paroles n'apparaissent pas` rappelle que des
-personnes présentes n'ont pas donné leur accord : la conversation peut sembler trouée.
+Ces réglages valent pour les prochaines transcriptions. Pour voir leur effet sur une partie
+déjà enregistrée, faire un essai (voir « Retranscrire une session enregistrée ») ; pour
+refaire une chronique en attente de publication, supprimer son `transcript.md`.
 
 ## Choix du modèle Whisper (Raspberry Pi 5)
 

@@ -12,7 +12,7 @@ Le reste du programme importe depuis ``scribe_transcriber.transcription`` (faça
 from .cleanup import clean_text
 from .prompt import PROMPT_MAX_TOKENS, GlossaryReport, build_initial_prompt
 from .runner import TranscriptionFailedError, transcribe_segments
-from .whisper import ModelLoadError, Transcriber, WhisperTranscriber
+from .whisper import ModelLoadError, Transcriber, WhisperTranscriber, short_name
 
 __all__ = [
     "PROMPT_MAX_TOKENS",
@@ -23,5 +23,6 @@ __all__ = [
     "WhisperTranscriber",
     "build_initial_prompt",
     "clean_text",
+    "short_name",
     "transcribe_segments",
 ]

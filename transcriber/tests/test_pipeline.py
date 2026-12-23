@@ -55,8 +55,9 @@ def test_full_session(settings: Settings, make_session: Callable[..., Path]) -> 
     assert result.published
     [message] = publisher.published
     assert message["filename"] == "chronique-2026-12-18-20h00.md"
-    assert message["content"].count("Vous entrez dans la taverne. (Gaetan)") == 2
-    assert "Je lance un sort. (Lyra)" in message["content"]  # hésitation retirée
+    assert message["content"].count("] Gaetan**  \nVous entrez dans la taverne.\n") == 2
+    assert "] Lyra**  \nJe lance un sort.\n" in message["content"]  # hésitation retirée
+    assert "- Modèle de transcription : tiny" in message["content"]
     assert (directory / ".published").exists()
     assert not (directory / "audio").exists()  # audio supprimé après publication
 
@@ -101,7 +102,7 @@ def test_consecutive_lines_of_one_player_are_merged(
         audio_loader=fake_loader,
     )
     assert (
-        "Vous entrez dans la taverne. Vous entrez dans la taverne. (Gaetan)"
+        "] Gaetan**  \nVous entrez dans la taverne. Vous entrez dans la taverne.\n"
         in publisher.published[0]["content"]
     )
 
@@ -165,8 +166,8 @@ def test_failing_batch_does_not_break_session(
         audio_loader=fake_loader,
     )
     content = publisher.published[0]["content"]
-    assert "Vous entrez dans la taverne. (Gaetan)" in content
-    assert "(Lyra)" not in content  # aucune réplique de Lyra
+    assert "] Gaetan**  \nVous entrez dans la taverne." in content
+    assert "] Lyra**" not in content  # aucune réplique de Lyra
 
 
 def test_model_load_error_keeps_session_pending(
@@ -239,7 +240,7 @@ def test_unreadable_file_is_skipped(settings: Settings, make_session: Callable[.
         publisher=publisher,
         audio_loader=loader,
     )
-    assert "Vous entrez dans la taverne. (Gaetan)" in publisher.published[0]["content"]
+    assert "] Gaetan**  \nVous entrez dans la taverne." in publisher.published[0]["content"]
 
 
 def test_failed_session_stays_pending(

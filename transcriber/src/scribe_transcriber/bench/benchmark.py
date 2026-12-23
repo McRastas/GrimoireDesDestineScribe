@@ -28,7 +28,7 @@ from ..storage import (
     load_session,
     sessions_root,
 )
-from ..transcription import WhisperTranscriber, transcribe_segments
+from ..transcription import WhisperTranscriber, short_name, transcribe_segments
 from .metrics import normalize_words, word_error_rate
 from .vote import vote
 
@@ -92,14 +92,6 @@ def run_one_model(model: str, segments: list[AudioSegment], settings: Settings) 
     text = " ".join(piece.text for _segment, pieces in ordered for piece in pieces)
     peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024  # Linux : en Ko
     return BenchmarkResult(model, seconds, peak_mb, text)
-
-
-def short_name(model: str) -> str:
-    """« /models/fr-dec4/ctranslate2 » → « fr-dec4 » pour un tableau lisible."""
-    path = Path(model)
-    if len(path.parts) > 1:
-        return path.parent.name if path.name == "ctranslate2" else path.name
-    return model
 
 
 def format_table(results: Sequence[BenchmarkResult], audio_seconds: float, reference: str) -> str:

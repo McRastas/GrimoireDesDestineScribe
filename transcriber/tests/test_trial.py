@@ -29,8 +29,8 @@ def test_trial_writes_the_chronicle_apart(
 
     assert output == settings.data_dir / "essais" / f"{directory.name}_tiny.md"
     content = output.read_text(encoding="utf-8")
-    assert "(Gaetan)" in content
-    assert "(Lyra)" in content
+    assert "] Gaetan**" in content
+    assert "] Lyra**" in content
     # La session elle-même ne bouge pas : ni chronique, ni publication, audio intact
     assert not (directory / "transcript.md").exists()
     assert not (directory / ".published").exists()
@@ -43,7 +43,7 @@ def test_trial_on_a_kept_recording(settings: Settings, make_session: Callable[..
     output = trial.run_trial(kept, settings, FakeTranscriber(), fake_loader)
 
     assert output is not None
-    assert "(Gaetan)" in output.read_text(encoding="utf-8")
+    assert "] Gaetan**" in output.read_text(encoding="utf-8")
 
 
 def test_a_player_who_refused_is_never_transcribed(

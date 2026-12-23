@@ -154,9 +154,9 @@ def test_withdrawn_player_is_absent_from_the_chronicle(
     )
 
     [message] = publisher.published
-    assert "(Gaetan)" in message["content"]
+    assert "] Gaetan**" in message["content"]
     assert "Lyra" not in message["content"]
-    assert "**Non enregistrés** : 1 participant" in message["content"]
+    assert "- Non enregistrés : 1 participant" in message["content"]
 
 
 def test_player_who_withdraws_during_transcription_is_removed_before_publishing(
@@ -183,7 +183,7 @@ def test_player_who_withdraws_during_transcription_is_removed_before_publishing(
 
     [message] = publisher.published
     assert "Lyra" not in message["content"]
-    assert "(Gaetan)" in message["content"]
+    assert "] Gaetan**" in message["content"]
 
 
 def test_session_where_everybody_withdrew_is_not_published(

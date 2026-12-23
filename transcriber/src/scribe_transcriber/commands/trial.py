@@ -25,7 +25,6 @@ from datetime import timedelta
 from pathlib import Path
 
 from ..audio import AudioLoader, load_audio
-from ..bench import short_name
 from ..chronicle import format_duration
 from ..config import ConfigError, Settings
 from ..pipeline import render_chronicle
@@ -46,6 +45,7 @@ from ..transcription import (
     Transcriber,
     TranscriptionFailedError,
     WhisperTranscriber,
+    short_name,
 )
 
 # Le journal du paquet entier, comme le passage de nuit : -v y règle le niveau de détail

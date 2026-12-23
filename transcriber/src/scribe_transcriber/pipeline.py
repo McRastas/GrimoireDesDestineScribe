@@ -40,7 +40,7 @@ from .storage import (
     transcript_path,
     write_transcript,
 )
-from .transcription import Transcriber, transcribe_segments
+from .transcription import Transcriber, short_name, transcribe_segments
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +83,12 @@ def render_chronicle(
         _log_levels(session, leveler.levels_by_speaker())
     utterances = merge_consecutive(build_utterances(session, transcribed), settings.merge_gap)
     return render_markdown(
-        session, utterances, settings.timezone, block_minutes=settings.block_minutes
+        session,
+        utterances,
+        settings.timezone,
+        block_minutes=settings.block_minutes,
+        model=short_name(settings.whisper_model),
+        language=settings.language,
     )
 
 
