@@ -16,6 +16,7 @@ def test_defaults(tmp_path: Path) -> None:
     assert settings.normalize_volume is True
     assert settings.merge_gap == timedelta(seconds=4)
     assert settings.glossary == ()
+    assert settings.block_minutes == 5
 
 
 def test_glossary_file(tmp_path: Path) -> None:
@@ -26,6 +27,11 @@ def test_glossary_file(tmp_path: Path) -> None:
     assert settings.glossary == ("Faerûn", "Luskan", "Drizzt")
 
 
+def test_block_minutes_zero_means_one_line_per_utterance(tmp_path: Path) -> None:
+    settings = Settings.from_env({"SCRIBE_DATA_DIR": str(tmp_path), "SCRIBE_BLOCK_MINUTES": "0"})
+    assert settings.block_minutes == 0
+
+
 @pytest.mark.parametrize(
     "env",
     [
@@ -33,6 +39,9 @@ def test_glossary_file(tmp_path: Path) -> None:
         {"SCRIBE_WHISPER_THREADS": "0"},
         {"SCRIBE_KEEP_AUDIO": "peut-être"},
         {"TZ": "Europe/Atlantide"},
+        {"SCRIBE_BLOCK_MINUTES": "cinq"},
+        {"SCRIBE_BLOCK_MINUTES": "-1"},
+        {"SCRIBE_BLOCK_MINUTES": "181"},
     ],
 )
 def test_invalid_values(tmp_path: Path, env: dict[str, str]) -> None:

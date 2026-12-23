@@ -33,6 +33,8 @@ class Settings:
     timezone: ZoneInfo
     keep_audio: bool
     normalize_volume: bool
+    # Tranches de la chronique, en minutes ; 0 = une ligne par réplique avec son heure
+    block_minutes: int = 5
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":
@@ -54,6 +56,7 @@ class Settings:
             timezone=_timezone(env.get("TZ", "Europe/Paris")),
             keep_audio=_boolean(env, "SCRIBE_KEEP_AUDIO", default=False),
             normalize_volume=_boolean(env, "SCRIBE_NORMALIZE_VOLUME", default=True),
+            block_minutes=_int_in_range(env, "SCRIBE_BLOCK_MINUTES", 5, minimum=0, maximum=180),
         )
 
 
@@ -75,6 +78,21 @@ def _positive_int(env: Mapping[str, str], name: str, default: int) -> int:
         raise ConfigError(f"{name} doit être un entier (reçu : {raw!r})") from None
     if value <= 0:
         raise ConfigError(f"{name} doit être strictement positif (reçu : {value})")
+    return value
+
+
+def _int_in_range(
+    env: Mapping[str, str], name: str, default: int, *, minimum: int, maximum: int
+) -> int:
+    raw = env.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ConfigError(f"{name} doit être un entier (reçu : {raw!r})") from None
+    if not minimum <= value <= maximum:
+        raise ConfigError(f"{name} doit être entre {minimum} et {maximum} (reçu : {value})")
     return value
 
 

@@ -11,6 +11,7 @@ from scribe_transcriber.render import (
     render_markdown,
     render_summary,
     transcript_filename,
+    window_start,
 )
 
 PARIS = ZoneInfo("Europe/Paris")
@@ -49,13 +50,15 @@ def test_escape_markdown() -> None:
     assert escape_markdown("*Lyra*_du_Nord") == r"\*Lyra\*\_du\_Nord"
 
 
-def test_render_markdown(session: SessionInfo) -> None:
-    def at(minutes: int):
-        return T0 + timedelta(minutes=minutes)
+def at(minutes: int) -> datetime:
+    return T0 + timedelta(minutes=minutes)
 
+
+def test_render_markdown(session: SessionInfo) -> None:
     utterances = [
         Utterance("222", "*Lyra*", at(1), at(2), "Salut."),
         Utterance("111", "Gaetan", at(3), at(4), "Bienvenue."),
+        Utterance("111", "Gaetan", at(13), at(14), "Plus tard."),
     ]
 
     markdown = render_markdown(session, utterances, PARIS)
@@ -64,8 +67,59 @@ def test_render_markdown(session: SessionInfo) -> None:
     assert "20:00 → 23:12 (3 h 12 min)" in markdown  # heure de Paris
     # Ordre de première prise de parole, puis les participants restés muets
     assert r"**Participants** : \*Lyra\*, Gaetan, Muet" in markdown
+    # Tranches de 5 minutes, deux espaces en fin de ligne pour le retour à la ligne
+    assert markdown.endswith(
+        "**[20:00 - 20:05]**  \n"
+        "Salut. (\\*Lyra\\*)  \n"
+        "Bienvenue. (Gaetan)  \n"
+        "\n"
+        "**[20:10 - 20:15]**  \n"
+        "Plus tard. (Gaetan)\n"
+    )
+    assert "20:05 - 20:10" not in markdown  # tranche sans réplique sautée
+
+
+def test_render_markdown_across_midnight(session: SessionInfo) -> None:
+    late = datetime(2026, 12, 18, 22, 58, tzinfo=UTC)  # 23:58 à Paris
+    utterances = [
+        Utterance("111", "Gaetan", late, late + timedelta(seconds=20), "Dernière scène."),
+        Utterance(
+            "222", "*Lyra*", late + timedelta(minutes=3), late + timedelta(minutes=4), "Bonne nuit."
+        ),
+    ]
+
+    markdown = render_markdown(session, utterances, PARIS)
+
+    assert "**[23:55 - 00:00]**  \nDernière scène. (Gaetan)" in markdown
+    assert "**[00:00 - 00:05]**  \nBonne nuit." in markdown
+
+
+def test_render_markdown_one_line_per_utterance(session: SessionInfo) -> None:
+    utterances = [
+        Utterance("222", "*Lyra*", at(1), at(2), "Salut."),
+        Utterance("111", "Gaetan", at(3), at(4), "Bienvenue."),
+    ]
+
+    markdown = render_markdown(session, utterances, PARIS, block_minutes=0)
+
     assert r"**[20:01] \*Lyra\*** : Salut." in markdown
     assert markdown.endswith("**[20:03] Gaetan** : Bienvenue.\n")
+
+
+@pytest.mark.parametrize(
+    ("hour", "minute", "second", "minutes", "expected"),
+    [
+        (21, 24, 59, 5, (21, 20)),
+        (21, 25, 0, 5, (21, 25)),
+        (21, 3, 0, 7, (21, 0)),  # tranches de 7 min comptées depuis minuit
+        (22, 10, 0, 60, (22, 0)),
+    ],
+)
+def test_window_start(
+    hour: int, minute: int, second: int, minutes: int, expected: tuple[int, int]
+) -> None:
+    moment = datetime(2026, 12, 18, hour, minute, second, tzinfo=PARIS)
+    assert window_start(moment, minutes) == datetime(2026, 12, 18, *expected, tzinfo=PARIS)
 
 
 def test_render_markdown_without_utterances(session: SessionInfo) -> None:

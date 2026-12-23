@@ -167,6 +167,25 @@ Pour forcer une nouvelle transcription, supprimer `transcript.md` dans le dossie
 Une session en échec (Discord indisponible, fichier corrompu…) reste en attente et est
 retentée au passage suivant ; rien n'est supprimé tant que la publication n'a pas réussi.
 
+### Format de la chronique
+
+Les répliques sont groupées par tranches de 5 minutes, calées sur l'horloge ; les tranches
+sans réplique sont sautées :
+
+```text
+**[21:20 - 21:25]**
+Vous arrivez devant la Sirène Rieuse, à Luskan. (Rasta)
+Je frappe trois fois à la porte. (Bill)
+
+**[21:25 - 21:30]**
+Le tavernier pose sa chope et vous attend. (Rasta)
+```
+
+`SCRIBE_BLOCK_MINUTES` règle la taille des tranches (de 1 à 180 minutes) ; `0` revient à une
+ligne par réplique avec son heure (`**[21:20] Rasta** : Vous arrivez…`). Le réglage vaut pour
+les prochaines transcriptions : pour refaire une chronique déjà écrite, supprimer son
+`transcript.md`.
+
 ## Choix du modèle Whisper (Raspberry Pi 5)
 
 Mesuré avec le banc d'essai ci-dessous : un texte de 175 mots lu dans Discord (55 s), sur

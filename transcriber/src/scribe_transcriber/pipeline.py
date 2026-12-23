@@ -155,7 +155,10 @@ def build_transcript(
     if leveler is not None:
         _log_levels(session, leveler.levels_by_speaker())
     utterances = merge_consecutive(build_utterances(session, transcribed), settings.merge_gap)
-    return write_transcript(session, render_markdown(session, utterances, settings.timezone))
+    markdown = render_markdown(
+        session, utterances, settings.timezone, block_minutes=settings.block_minutes
+    )
+    return write_transcript(session, markdown)
 
 
 def process_session(
