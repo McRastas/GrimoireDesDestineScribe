@@ -99,6 +99,22 @@ def test_request_format_shared_by_local_servers() -> None:
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        {"content": "", "reasoning_content": "Analysons la demande…"},  # réflexion à part
+        {"content": "<think>Analysons la demande, puis…"},  # réflexion jamais refermée
+    ],
+)
+def test_a_model_that_only_thinks_is_explained(message: dict[str, str]) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        choice = {"message": message, "finish_reason": "length"}
+        return httpx.Response(200, json={"choices": [choice]})
+
+    with pytest.raises(NarrationError, match="sans réflexion"):
+        model_with(handler).complete("consigne", "demande", max_tokens=1000)
+
+
 def test_server_errors_are_explained() -> None:
     with pytest.raises(NarrationError, match="/v1"):
         model_with(lambda _: httpx.Response(404)).complete("s", "p", max_tokens=10)

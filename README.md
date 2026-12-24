@@ -446,12 +446,18 @@ Un ordinateur avec une carte graphique fait le récit d'une partie de 3 heures e
 minutes. Sans carte graphique, un mini PC récent met plutôt de l'ordre d'une heure avec un
 modèle de 8 milliards de paramètres (à mesurer). Sur la Raspberry Pi 5, seuls de petits
 modèles tiennent, lentement, et le récit s'en ressent : mieux vaut une autre machine.
-Côté modèle, un modèle de 7 à 14 milliards de paramètres à l'aise en français, en version
-quantifiée sur 4 bits (par exemple de la famille Qwen, Gemma ou Mistral), est un bon point
-de départ. `scribe-relecture` permet de les comparer (voir plus bas).
+Côté modèle, un modèle de 4 à 24 milliards de paramètres à l'aise en français, en version
+quantifiée sur 4 bits, selon la mémoire de la carte graphique : à peu près 6 Go pour Gemma 3
+4B, 10 Go pour Gemma 3 12B, 16 Go pour Mistral Small 24B. **Évite les modèles à
+« réflexion »** (Qwen 3, DeepSeek R1…) : ils réfléchissent longuement avant d'écrire, et
+cette réflexion peut prendre toute la place de la réponse ; le Scribe le signale alors
+dans le journal. `scribe-relecture` permet de comparer plusieurs modèles (voir plus bas).
 
 Serveur lancé sur la machine du Scribe elle-même : le conteneur la joint par
 `http://host.docker.internal:<port>/v1` (déjà prévu dans `docker-compose.yml`).
+
+Le nom exact du modèle se lit depuis la Raspberry Pi : `curl http://<machine>:<port>/v1/models`
+répond la liste des modèles du serveur (et vérifie au passage que la Pi le joint).
 
 **La fenêtre de contexte compte.** C'est la quantité de texte que le modèle lit d'un coup.
 Ollama la règle par défaut à 4 096 jetons ; le Scribe découpe donc la partie en passages
@@ -467,7 +473,7 @@ Dans le `.env` :
 
 ```bash
 SCRIBE_NARRATION_URL=http://192.168.1.20:1234/v1   # vide : pas de récit, transcription publiée
-SCRIBE_NARRATION_MODEL=qwen3:8b                    # le nom du modèle tel que le serveur le connaît
+SCRIBE_NARRATION_MODEL=gemma-3-12b                 # le nom du modèle tel que le serveur le connaît
 SCRIBE_NARRATION_CONTEXT_TOKENS=4096               # la fenêtre réglée sur le serveur
 # SCRIBE_NARRATION_TIMEOUT_SECONDS=900             # attente maximale par demande
 # SCRIBE_NARRATION_API_KEY=                        # seulement si le serveur en demande une
@@ -495,7 +501,7 @@ Le glossaire (`data/glossaire.txt`) sert aussi : le modèle y trouve l'orthograp
 # Refaire le récit d'une session, sans relancer Whisper ni rien publier
 scripts/relecture.sh 2026-12-21_17-07-38_1241702818893660221
 # Le même avec un autre modèle, pour comparer
-scripts/relecture.sh -e SCRIBE_NARRATION_MODEL=gemma3:12b 2026-12-21_17-07-38_1241702818893660221
+scripts/relecture.sh -e SCRIBE_NARRATION_MODEL=mistral-small-3.2 2026-12-21_17-07-38_1241702818893660221
 ```
 
 Le récit part de la transcription brute de la session, ou à défaut de celle de son dernier

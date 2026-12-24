@@ -33,8 +33,14 @@ TEMPERATURE = 0.3
 # Tailscale, qui relient ses propres machines. Python ne le compte pas comme privé.
 _SHARED_SPACE = ipaddress.ip_network("100.64.0.0/10")
 
-# Certains modèles « réfléchissent » à voix haute avant de répondre : seule la réponse compte
-_THINKING = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+# Certains modèles « réfléchissent » à voix haute avant de répondre : seule la réponse compte.
+# Une réflexion jamais refermée (réponse coupée en pleine réflexion) est jetée entière.
+_THINKING = re.compile(r"<think>.*?(?:</think>|\Z)", re.DOTALL | re.IGNORECASE)
+
+THINKING_ADVICE = (
+    "Le modèle a passé toute sa réponse à « réfléchir » avant d'écrire : choisis un modèle "
+    "sans réflexion (Gemma 3, Mistral Small…), ou désactive la réflexion sur le serveur"
+)
 
 _RETRY_DELAY_SECONDS = 5.0
 
@@ -128,12 +134,17 @@ class LocalModel:
         )
         try:
             choice = response.json()["choices"][0]
-            content = choice["message"]["content"] or ""
-        except (ValueError, KeyError, IndexError, TypeError):
+            message = choice["message"]
+            content = message.get("content") or ""
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             raise NarrationError("Réponse du modèle illisible") from None
+        answer = _THINKING.sub("", content).strip()
         if choice.get("finish_reason") == "length":
+            if not answer and (message.get("reasoning_content") or "<think>" in content.lower()):
+                # La réflexion a pris toute la place : réessayer ne servirait à rien
+                raise NarrationError(THINKING_ADVICE)
             logger.warning("Réponse du modèle coupée à %d jetons", max_tokens)
-        return _THINKING.sub("", content).strip()
+        return answer
 
     def _post(self, body: dict[str, object]) -> httpx.Response:
         url = f"{self._settings.url}/chat/completions"

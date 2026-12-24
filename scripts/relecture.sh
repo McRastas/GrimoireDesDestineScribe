@@ -2,7 +2,7 @@
 # Refait le récit d'une session sans relancer Whisper, sans rien publier (scribe-relecture).
 #
 #   scripts/relecture.sh <session>                                   réglages du .env
-#   scripts/relecture.sh -e SCRIBE_NARRATION_MODEL=qwen3:8b <session> un autre modèle
+#   scripts/relecture.sh -e SCRIBE_NARRATION_MODEL=gemma-3-4b <session> un autre modèle
 #   scripts/relecture.sh <session> --brut data/essais/<…>.brut.json   une transcription précise
 #
 # Le récit est écrit dans data/essais/<session>_<modèle Whisper>.recit-<modèle>.md.
@@ -19,7 +19,7 @@ source scripts/commun.sh
 settings=()
 while [[ ${1:-} == -e ]]; do
     if [[ ${2:-} != *=* ]]; then
-        log "-e attend VARIABLE=valeur, par exemple -e SCRIBE_NARRATION_MODEL=qwen3:8b"
+        log "-e attend VARIABLE=valeur, par exemple -e SCRIBE_NARRATION_MODEL=gemma-3-4b"
         exit 2
     fi
     settings+=(-e "$2")
