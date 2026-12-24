@@ -50,7 +50,9 @@ def build_utterances(
         for piece in pieces:
             if piece.words:
                 words = tuple(
-                    SpokenWord(_at(segment, w.start), _at(segment, w.end), w.text)
+                    SpokenWord(
+                        _at(segment, w.start), _at(segment, w.end), w.text, outside=w.outside
+                    )
                     for w in piece.words
                 )
             else:

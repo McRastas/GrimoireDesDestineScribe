@@ -3,6 +3,7 @@
 - ``merge``        : parole de chaque joueur sur l'horloge commune, voix non transcrite ;
 - ``segmentation`` : découpage en interventions de 5 à 15 secondes ;
 - ``overlaps``     : moments où deux joueurs parlent vraiment en même temps ;
+- ``timing``       : heures douteuses (durée nulle, mot placé hors de son enregistrement) ;
 - ``quality``      : contrôle automatique (rien de perdu, rien en double, heures cohérentes) ;
 - ``render``       : mise en page Markdown (tranches horaires, en-tête, contrôle) ;
 - ``raw``          : transcription brute, tout ce que Whisper a produit ;
@@ -19,6 +20,7 @@ from .quality import QualityReport, check_quality
 from .raw import raw_transcript
 from .render import format_duration, render_markdown, render_summary, transcript_filename
 from .segmentation import segment_interventions
+from .timing import timing_doubts
 
 __all__ = [
     "MIN_OVERLAP",
@@ -36,6 +38,7 @@ __all__ = [
     "render_summary",
     "segment_interventions",
     "speech_by_speaker",
+    "timing_doubts",
     "transcript_filename",
     "unrecognized_speech",
 ]

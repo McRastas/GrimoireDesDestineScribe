@@ -3,7 +3,9 @@
 Une intervention trop longue (une minute de description du meneur) noie les échanges ;
 trop courte, elle hache les phrases. Les règles, de la plus forte à la plus faible :
 
-1. on coupe toujours entre deux mots, jamais au milieu d'un mot ;
+1. on coupe toujours entre deux mots, jamais au milieu d'un mot : un fragment de Whisper
+   fait corps avec le mot qu'il complète (« l » + « 'aventure », « peut » + « -être »,
+   « viens » + « ? », voir text.py) ;
 2. un autre joueur prend la parole pendant une pause : nouvelle intervention, pour garder
    l'ordre réel des échanges (question, réponse, reprise) ;
 3. mais s'il parle par-dessus, sans pause, la phrase n'est pas coupée : c'est un
@@ -24,6 +26,7 @@ from datetime import datetime, timedelta
 from itertools import groupby
 
 from ..models import SpokenWord, Utterance
+from ..text import attaches_to_previous, join_words, opens
 
 MIN_SECONDS = 5.0
 MAX_SECONDS = 15.0
@@ -36,9 +39,10 @@ MICRO_PAUSE_SECONDS = 0.15
 # temps » : l'imprécision des horodatages ne permet pas d'y voir une prise de parole
 MIN_TURN_GAP_SECONDS = 0.2
 
-# Fin de phrase : ponctuation finale, éventuellement suivie d'un guillemet ou d'une parenthèse
-_SENTENCE_END = re.compile(r"[.!?…][»\"')\]]*\s*$")
-_CLAUSE_END = re.compile(r"[,;:—–][»\"')\]]*\s*$")
+# Fin de phrase : ponctuation finale, éventuellement suivie d'un guillemet ou d'une
+# parenthèse, espace comprise à la française (« dit. »)
+_SENTENCE_END = re.compile(r"[.!?…](?:\s*[»\"')\]])*\s*$")
+_CLAUSE_END = re.compile(r"[,;:—–](?:\s*[»\"')\]])*\s*$")
 
 
 def segment_interventions(
@@ -83,28 +87,68 @@ def segment_interventions(
 
 
 class _Unit:
-    """Un mot, avec ce qu'il faut savoir pour décider d'une coupure."""
+    """Un mot et les fragments qui le complètent (« l » + « 'aventure ») : rien ne les
+    sépare. Avec ce qu'il faut savoir pour décider d'une coupure."""
 
-    __slots__ = ("notes", "source", "word")
+    __slots__ = ("notes", "source", "words")
 
-    def __init__(self, word: SpokenWord, source: Utterance, notes: tuple[str, ...]) -> None:
-        self.word = word
-        self.source = source  # la phrase de Whisper d'où vient le mot
-        self.notes = notes  # notes de cette phrase, portées par son premier mot
+    def __init__(self, words: list[SpokenWord], source: Utterance, notes: tuple[str, ...]) -> None:
+        self.words = words
+        self.source = source  # la phrase de Whisper d'où viennent les mots
+        self.notes = notes  # notes de cette phrase, portées par sa première unité
+
+    @property
+    def start(self) -> datetime:
+        return self.words[0].start
+
+    @property
+    def end(self) -> datetime:
+        return max(word.end for word in self.words)
+
+    @property
+    def text(self) -> str:
+        return join_words(word.text for word in self.words)
 
 
 def _units(utterances: list[Utterance]) -> list[_Unit]:
-    """Tous les mots du joueur, dans l'ordre. Les notes d'une phrase suivent son premier mot."""
+    """Tous les mots du joueur, groupés en unités insécables, dans l'ordre.
+
+    Dans une même phrase de Whisper, un fragment (« 'aventure », « -être », « ? ») rejoint
+    le mot qui le précède, une ponctuation ouvrante (« « ») celui qui la suit.
+    Les notes d'une phrase suivent sa première unité.
+    """
     units: list[_Unit] = []
-    for utterance in sorted(utterances, key=lambda u: u.start):
+    for utterance in utterances:
         # Par sécurité, une phrase sans mots compte pour un seul « mot » : rien ne se perd
         words = utterance.words or (
             SpokenWord(utterance.start, utterance.end, f" {utterance.text}", exact=False),
         )
-        for index, word in enumerate(words):
-            units.append(_Unit(word, utterance, utterance.notes if index == 0 else ()))
-    units.sort(key=lambda unit: unit.word.start)
+        for index, group in enumerate(_groups(words)):
+            units.append(_Unit(group, utterance, utterance.notes if index == 0 else ()))
+    units.sort(key=lambda unit: unit.start)
     return units
+
+
+def _groups(words: Sequence[SpokenWord]) -> list[list[SpokenWord]]:
+    """Les mots d'une phrase, groupés : chaque groupe est un mot et ses fragments."""
+    groups: list[list[SpokenWord]] = []
+    opening: list[SpokenWord] = []  # ponctuation ouvrante, en attente du mot suivant
+    for word in words:
+        if opens(word.text):
+            opening.append(word)
+        elif opening:
+            groups.append([*opening, word])
+            opening = []
+        elif groups and attaches_to_previous(word.text):
+            groups[-1].append(word)
+        else:
+            groups.append([word])
+    if opening:  # ponctuation ouvrante en fin de phrase : avec le mot précédent
+        if groups:
+            groups[-1] += opening
+        else:
+            groups.append(opening)
+    return groups
 
 
 # Quelqu'un d'autre que ce joueur commence-t-il à parler entre ces deux instants ?
@@ -115,14 +159,14 @@ def _split_before(
     current: list[_Unit], unit: _Unit, max_pause: timedelta, someone_else_starts: _TurnCheck
 ) -> bool:
     """Faut-il commencer une nouvelle intervention avant ``unit`` ?"""
-    previous = current[-1].word
-    gap = (unit.word.start - previous.end).total_seconds()
-    duration = (previous.end - current[0].word.start).total_seconds()
+    previous = current[-1]
+    gap = (unit.start - previous.end).total_seconds()
+    duration = (previous.end - current[0].start).total_seconds()
 
     if gap > max_pause.total_seconds():
         return True
     if gap >= MIN_TURN_GAP_SECONDS and someone_else_starts(
-        unit.source.speaker_id, previous.end, unit.word.start
+        unit.source.speaker_id, previous.end, unit.start
     ):
         return True
     if duration >= MIN_SECONDS and _SENTENCE_END.search(previous.text):
@@ -133,7 +177,7 @@ def _split_before(
 
 
 def _intervention(speaker_id: str, units: list[_Unit]) -> Utterance:
-    words = tuple(unit.word for unit in units)
+    words = tuple(word for unit in units for word in unit.words)
     # Notes dans l'ordre, sans doublon
     notes = tuple(dict.fromkeys(note for unit in units for note in unit.notes))
     return Utterance(
@@ -141,7 +185,7 @@ def _intervention(speaker_id: str, units: list[_Unit]) -> Utterance:
         speaker_name=units[0].source.speaker_name,
         start=words[0].start,
         end=max(word.end for word in words),
-        text="".join(word.text for word in words).strip(),
+        text=join_words(word.text for word in words),
         words=words,
         notes=notes,
     )

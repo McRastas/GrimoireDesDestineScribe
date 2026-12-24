@@ -225,7 +225,7 @@ pour s'y retrouver, et chaque intervention avec son heure de début et de fin.
 - Interventions : 214
 - Langue : Français
 - Modèle de transcription : large-v3-turbo
-- Horodatage : horloge commune à toutes les pistes, affiché à la milliseconde ; précision réelle de quelques dixièmes de seconde
+- Horodatage : horloge commune à toutes les pistes, affiché à la milliseconde ; précision réelle de quelques dixièmes de seconde ; les heures douteuses sont signalées (« Horodatage incertain »)
 - Chevauchements : voix détectée sur chaque piste, 0,3 s au moins
 - Transcription brute : transcription-brute.json (tout ce que Whisper a produit, sans traitement)
 - Contrôle qualité : aucun problème détecté
@@ -241,6 +241,10 @@ Tu as entendu parler de ces histoires d'enfants qui font des blagues ?
 [Chevauchement avec Ohko : 0,5 s]
 Oui, quelques petites blagues de gamins, rien de grave.
 
+**[18:13:40.220 → 18:13:40.220] McRastas**
+[Horodatage incertain : durée nulle ; Whisper plaçait un mot hors de son enregistrement]
+Alors
+
 **[18:14:02.550 → 18:14:04.100] Ohko**
 [Voix détectée, mais non transcrite]
 ```
@@ -248,14 +252,26 @@ Oui, quelques petites blagues de gamins, rien de grave.
 **Chronologie.** Toutes les pistes partagent l'horloge du Scribe : chaque enregistrement
 porte l'heure de son début, notée à l'arrivée de l'audio. Whisper date chaque mot, et
 chaque mot est rendu à l'enregistrement d'où il vient, même quand une phrase de Whisper
-déborde sur l'enregistrement suivant, collé dans le même lot. Les heures sont affichées à
-la milliseconde, mais leur précision réelle est de quelques dixièmes de seconde : c'est
-celle de Whisper.
+déborde sur l'enregistrement suivant, collé dans le même lot. Un mot que Whisper place
+dans le silence ajouté entre deux enregistrements revient au plus proche des deux. Les
+heures sont affichées à la milliseconde, mais leur précision réelle est de quelques
+dixièmes de seconde : c'est celle de Whisper.
+
+Une heure douteuse est signalée par `[Horodatage incertain : …]`, avec la raison :
+
+- `durée nulle` (ou `durée de 40 ms`) : moins d'un dixième de seconde, trop court pour
+  un mot prononcé ; Whisper n'a pas su situer ce passage ;
+- `datée d'après la phrase entière, sans le détail des mots` : Whisper n'a donné que le
+  début et la fin de sa phrase, à une seconde près environ ;
+- `Whisper plaçait un mot hors de son enregistrement` : le mot a été ramené au bord de
+  son enregistrement ; il a pu être dit un peu avant ou un peu après.
 
 **Interventions.** La parole de chaque joueur est découpée en interventions de 5 à 15
 secondes, aux endroits naturels, dans cet ordre de priorité :
 
-1. jamais au milieu d'un mot ;
+1. jamais au milieu d'un mot : Whisper rend « l'aventure » en deux morceaux (« l » puis
+   « 'aventure »), comme « peut » et « -être », ou « viens » et « ? » ; ces morceaux
+   restent toujours ensemble ;
 2. un autre joueur prend la parole pendant une pause : nouvelle intervention, pour garder
    l'ordre réel des échanges ;
 3. mais s'il parle par-dessus, sans pause, la phrase n'est pas coupée : c'est un
@@ -281,21 +297,26 @@ signalés à leur place, jamais effacés en silence :
 - `[Boucle de Whisper réduite : « … » répété 6 fois]` : le même bout de phrase répété au
   moins 4 fois de suite, gardé une fois ;
 - `[Voix détectée, mais non transcrite]` : de la voix sans texte reconnu (parole
-  inaudible, rire…), à sa place dans la chronologie.
+  inaudible, rire…), à sa place dans la chronologie ;
+- deux mots collés sans espace (« dansDans ») : l'espace est rétabli, et le nombre de
+  corrections figure dans le contrôle qualité. Les noms propres à majuscule intérieure
+  (« McRastas ») ne sont pas touchés.
 
 La correction des noms propres, la distinction entre jeu et hors-jeu et la reconstitution
 du récit relèvent d'un second traitement, avec le contexte de la campagne.
 
 **Transcription brute.** À côté de la chronique, `transcription-brute.json` garde tout ce
 que Whisper a produit, sans aucun traitement : chaque mot avec son heure à la
-milliseconde et la confiance de Whisper, et la voix détectée sur chaque piste. Elle n'est
+milliseconde et la confiance de Whisper (même un mot placé hors de son enregistrement
+garde l'heure que Whisper lui donnait), et la voix détectée sur chaque piste. Elle n'est
 jamais publiée.
 
 **Contrôle qualité.** Avant publication, une vérification automatique s'assure qu'aucune
 prise de parole n'est perdue, que chaque mot reconnu se retrouve une fois et une seule chez
 le bon joueur, que les horodatages sont cohérents, que les chevauchements le sont aussi et
-qu'aucune réplique n'est en double. Le résultat est résumé dans l'en-tête et détaillé en
-fin de chronique ; les alertes sont aussi écrites dans le journal.
+qu'aucune réplique n'est en double. Elle compte aussi les horodatages incertains et les
+espaces rétablis. Le résultat est résumé dans l'en-tête et détaillé en fin de chronique ;
+les alertes sont aussi écrites dans le journal.
 
 **Réglages** (dans le `.env`) :
 
@@ -617,6 +638,7 @@ recorder/src/                      Node.js : pendant la partie
 transcriber/src/scribe_transcriber/   Python : la nuit
 ├── __main__.py                    python -m scribe_transcriber (passage de nuit)
 ├── config.py, models.py           réglages, structures de données partagées
+├── text.py                        recollage des mots de Whisper (« l » + « 'aventure »)
 ├── pipeline.py                    enchaînement : session → chronique publiée
 ├── storage/                       dossier data/ : sessions, enregistrements, accords
 ├── audio/                         lecture, volume, regroupement en lots
@@ -634,7 +656,7 @@ scripts/                           sur la Pi, à la main ou par cron
 Les règles qui guident ce découpage :
 
 - **Les dépendances vont dans un seul sens**, des commandes vers le cœur :
-  `commands → pipeline → storage, audio, transcription, chronicle → models, config`.
+  `commands → pipeline → storage, audio, transcription, chronicle → models, text, config`.
   Un module du bas ne connaît pas ceux du haut : `storage` ignore tout de Whisper,
   `recording/` ne sait pas qu'il existe des boutons. Chaque morceau se teste seul.
 - **Une commande est une fine couche** : elle lit les arguments ou l'interaction Discord,

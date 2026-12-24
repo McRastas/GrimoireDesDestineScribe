@@ -52,13 +52,19 @@ class AudioSegment:
 
 @dataclass(frozen=True, slots=True)
 class Word:
-    """Un mot reconnu par Whisper, avec ses décalages en secondes (même origine que la phrase)."""
+    """Un mot reconnu par Whisper, avec ses décalages en secondes (même origine que la phrase).
+
+    ``outside`` : Whisper plaçait ce mot hors de sa prise de parole, dans le silence ajouté
+    entre deux enregistrements d'un lot. Ses temps ont été ramenés au bord de la prise de
+    parole : ils sont approximatifs, et la chronique le signale.
+    """
 
     start: float
     end: float
     text: str
     # Confiance de Whisper dans ce mot, de 0 à 1
     probability: float = 1.0
+    outside: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,12 +92,14 @@ class SpokenWord:
 
     ``exact`` est faux pour une phrase entière que Whisper a rendue sans le détail des
     mots : elle tient lieu d'un seul « mot », dont seules les bornes sont connues.
+    ``outside`` : heure approximative, voir ``Word``.
     """
 
     start: datetime
     end: datetime
     text: str
     exact: bool = True
+    outside: bool = False
 
 
 @dataclass(frozen=True, slots=True)

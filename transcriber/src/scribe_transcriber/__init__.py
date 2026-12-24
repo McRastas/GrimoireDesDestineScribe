@@ -6,6 +6,7 @@ Organisation du code, par fonctionnalité (un dossier par sujet) :
     ├── __main__.py      python -m scribe_transcriber : lance le passage de nuit
     ├── config.py        réglages, lus dans les variables d'environnement
     ├── models.py        structures de données partagées (session, réplique…)
+    ├── text.py          recollage des mots de Whisper (espaces, fragments comme « l' »)
     ├── pipeline.py      enchaînement complet : session → chronique publiée
     ├── storage/         dossier data/ : sessions, enregistrements conservés, accords
     ├── audio/           lecture des fichiers, volume, regroupement en lots
@@ -16,7 +17,8 @@ Organisation du code, par fonctionnalité (un dossier par sujet) :
 
 Sens des dépendances, du haut vers le bas, jamais l'inverse :
 
-    commands  →  pipeline, bench  →  storage, audio, transcription, chronicle  →  models, config
+    commands  →  pipeline, bench  →  storage, audio, transcription, chronicle
+              →  models, text, config
 
 Un paquet du bas ne connaît pas ceux du haut : ``storage`` ignore tout de Whisper, et
 ``chronicle`` ne sait pas d'où viennent les phrases. Chaque morceau se comprend et se

@@ -8,6 +8,7 @@ from scribe_transcriber.transcription.cleanup import (
     collapse_repetitions,
     collapse_text_loops,
     is_hallucination,
+    split_glued,
 )
 
 
@@ -77,3 +78,24 @@ def test_hesitations_and_short_repetitions_are_kept() -> None:
     kept, notes = collapse_repeated_words(spoken)
     assert kept == spoken  # « non » fait moins de 5 lettres : pas une boucle
     assert notes == []
+
+
+@pytest.mark.parametrize(
+    ("glued", "expected", "count"),
+    [
+        (" dansDans", " dans Dans", 1),
+        ("Il entre dans la forêtEt puis s'arrête.", "Il entre dans la forêt Et puis s'arrête.", 1),
+        (" l'aventureEt", " l'aventure Et", 1),
+        ("OuiOui", "Oui Oui", 1),  # le même mot deux fois, même avec sa majuscule
+        ("étéÉté", "été Été", 1),
+    ],
+)
+def test_glued_words_get_their_space_back(glued: str, expected: str, count: int) -> None:
+    assert split_glued(glued) == (expected, count)
+
+
+@pytest.mark.parametrize(
+    "name", [" McRastas", " LeBron", " MacGregor", " iPhone", " macOS", " PNJ", " Faerûn"]
+)
+def test_names_with_inner_capitals_are_left_alone(name: str) -> None:
+    assert split_glued(name) == (name, 0)

@@ -29,6 +29,19 @@ def phrase(speaker: str, start: float, text: str, word_seconds: float = 0.4) -> 
     )
 
 
+def spoken(speaker: str, timed: list[tuple[float, float, str]]) -> Utterance:
+    """Une phrase de Whisper aux mots datés un par un : (début, fin, texte)."""
+    words = tuple(SpokenWord(at(start), at(end), text) for start, end, text in timed)
+    return Utterance(
+        speaker_id=speaker,
+        speaker_name=speaker,
+        start=words[0].start,
+        end=words[-1].end,
+        text="".join(text for _, _, text in timed).strip(),
+        words=words,
+    )
+
+
 def texts(interventions: list[Utterance]) -> list[tuple[str, str]]:
     return [(u.speaker_name, u.text) for u in interventions]
 
@@ -155,3 +168,60 @@ def test_a_phrase_without_words_is_never_lost() -> None:
     [result] = segment_interventions([bare], max_pause=MAX_PAUSE)
     assert result.text == "Bonjour à tous."
     assert (result.start, result.end) == (at(0), at(2))
+
+
+def test_a_word_is_never_cut_between_two_interventions() -> None:
+    # « l'aventure » arrive en deux morceaux, « l » et « 'aventure », que Whisper date ici
+    # avec un blanc : un autre joueur commence à parler pendant ce blanc
+    ohko = spoken(
+        "Ohko",
+        [
+            (0.0, 0.5, " Partons"),
+            (0.5, 0.8, " vers"),
+            (0.8, 0.9, " l"),
+            (1.5, 2.0, "'aventure"),
+            (2.0, 2.1, " !"),
+        ],
+    )
+    lyra = phrase("Lyra", 1.1, "Oui.")
+
+    result = segment_interventions([ohko, lyra], max_pause=MAX_PAUSE)
+
+    assert texts(result) == [("Ohko", "Partons vers l'aventure !"), ("Lyra", "Oui.")]
+
+
+def test_french_punctuation_stays_with_its_words() -> None:
+    # Guillemets français et « ? » précédé d'une espace : rendus à part par Whisper
+    ohko = spoken(
+        "Ohko",
+        [
+            (0.0, 0.4, " Il"),
+            (0.4, 0.8, " dit"),
+            (0.8, 0.9, " «"),
+            (1.6, 2.0, " Halte"),
+            (2.0, 2.1, " »"),
+            (2.1, 2.5, " et"),
+            (2.5, 2.9, " toi"),
+            (3.6, 3.7, " ?"),
+        ],
+    )
+    # Lyra parle pendant les deux blancs d'Ohko
+    lyra = [phrase("Lyra", 1.0, "Hein"), phrase("Lyra", 3.0, "Moi")]
+
+    result = segment_interventions([ohko, *lyra], max_pause=MAX_PAUSE)
+
+    assert texts(result) == [
+        ("Ohko", "Il dit « Halte » et toi ?"),
+        ("Lyra", "Hein"),
+        ("Lyra", "Moi"),
+    ]
+
+
+def test_a_phrase_starting_without_its_space_is_not_glued_to_the_previous_one() -> None:
+    # Whisper commence parfois une phrase sans son espace de tête (« Dans »)
+    first = spoken("Ohko", [(0.0, 0.4, " Je"), (0.4, 0.8, " vais"), (0.8, 1.2, " dans")])
+    second = spoken("Ohko", [(1.6, 2.0, "Dans"), (2.0, 2.3, " la"), (2.3, 2.8, " forêt.")])
+
+    [result] = segment_interventions([first, second], max_pause=MAX_PAUSE)
+
+    assert result.text == "Je vais dans Dans la forêt."  # et non « dansDans »

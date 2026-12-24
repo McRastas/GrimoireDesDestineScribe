@@ -8,7 +8,8 @@ Vérifie que le découpage et la mise en ordre n'ont rien perdu ni rien inventé
   dans une intervention du même joueur (c'est aussi le contrôle d'attribution) ;
 - chaque intervention appartient à un participant connu de la session ;
 - horodatages cohérents : début avant fin, mots dans l'ordre et dans leur intervention,
-  dans les horaires de la session, interventions triées ;
+  dans les horaires de la session, interventions triées ; les heures douteuses (durée
+  nulle, par exemple) sont comptées, et signalées à leur place (voir timing.py) ;
 - chevauchements cohérents : au moins 300 ms, jamais plus que l'intervention, jamais
   avec soi-même ;
 - aucune réplique en double : même joueur, même texte, à moins d'une seconde d'écart.
@@ -27,6 +28,7 @@ from zoneinfo import ZoneInfo
 
 from ..models import AudioSegment, SessionInfo, TimedText, Utterance
 from .overlaps import MIN_OVERLAP, Overlap
+from .timing import timing_doubts
 
 # Marge sur les horaires de la session : l'enregistreur note la fin après les derniers paquets
 _SESSION_MARGIN = timedelta(seconds=5)
@@ -70,9 +72,11 @@ def check_quality(
     *,
     invented: int = 0,
     repeated_words: int = 0,
+    glued_words: int = 0,
 ) -> QualityReport:
     """``utterances`` : les phrases avant découpage ; ``interventions`` : après.
-    ``tz`` : fuseau des heures citées dans les alertes, le même que la chronique."""
+    ``tz`` : fuseau des heures citées dans les alertes, le même que la chronique.
+    ``invented``, ``repeated_words``, ``glued_words`` : comptes de la transcription."""
     report = QualityReport()
 
     def clock(moment: datetime) -> str:
@@ -91,6 +95,10 @@ def check_quality(
     if repeated_words:
         report.facts.append(
             f"Mots retirés de boucles de Whisper : {repeated_words} (une note le signale)"
+        )
+    if glued_words:
+        report.facts.append(
+            f"Espaces rétablis entre deux mots collés par Whisper (« dansDans ») : {glued_words}"
         )
     return report
 
@@ -203,6 +211,10 @@ def _check_times(
     if any(b.start < a.start for a, b in itertools.pairwise(interventions)):
         problems.append("interventions pas triées par heure de début")
     _detail(report, "Horodatages incohérents", problems)
+    # Heures douteuses mais cohérentes : un constat, pas une alerte (Whisper n'a pas su
+    # mieux faire, rien n'est perdu)
+    doubtful = sum(1 for u in interventions if timing_doubts(u))
+    report.facts.append(f"Horodatages incertains : {doubtful} (signalés à leur place)")
 
 
 def _check_overlaps(

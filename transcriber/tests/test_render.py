@@ -98,7 +98,8 @@ def test_render_markdown(session: SessionInfo) -> None:
         "- Langue : Français\n"
         "- Modèle de transcription : large-v3-turbo\n"
         "- Horodatage : horloge commune à toutes les pistes, affiché à la milliseconde ; "
-        "précision réelle de quelques dixièmes de seconde\n"
+        "précision réelle de quelques dixièmes de seconde ; les heures douteuses sont "
+        "signalées (« Horodatage incertain »)\n"
         "- Chevauchements : d'après les mots reconnus, 0,3 s au moins ; "
         "« potentiel » quand seules les bornes des interventions sont connues\n"
         "- Transcription brute : transcription-brute.json "
@@ -266,6 +267,45 @@ def test_invented_and_unrecognized_are_flagged_in_place(session: SessionInfo) ->
         markdown
     )
     assert "- Interventions : 1" in markdown  # la phrase inventée ne compte pas
+
+
+def test_doubtful_times_are_flagged_in_place(session: SessionInfo) -> None:
+    # Un mot que Whisper plaçait hors de son enregistrement, ramené à son bord : durée nulle
+    instant = Utterance(
+        "111",
+        "Gaetan",
+        seconds(0),
+        seconds(0),
+        "Alors",
+        words=(SpokenWord(seconds(0), seconds(0), " Alors", outside=True),),
+    )
+    # Une phrase rendue sans le détail des mots : seules ses bornes sont connues
+    whole = Utterance(
+        "222",
+        "Lyra",
+        seconds(5),
+        seconds(8),
+        "On y va.",
+        words=(SpokenWord(seconds(5), seconds(8), " On y va.", exact=False),),
+    )
+    brief = said("111", "Gaetan", seconds(10), seconds(10.04), "Hm.")
+    fine = said("222", "Lyra", seconds(12), seconds(13), "D'accord.")
+
+    markdown = render_markdown(session, [instant, whole, brief, fine], PARIS)
+
+    assert (
+        "**[20:01:00.000 → 20:01:00.000] Gaetan**  \n"
+        "[Horodatage incertain : durée nulle ; "
+        "Whisper plaçait un mot hors de son enregistrement]  \n"
+        "Alors\n"
+    ) in markdown
+    assert (
+        "**[20:01:05.000 → 20:01:08.000] Lyra**  \n"
+        "[Horodatage incertain : datée d'après la phrase entière, sans le détail des mots]  \n"
+        "On y va.\n"
+    ) in markdown
+    assert "[Horodatage incertain : durée de 40 ms]  \nHm.\n" in markdown
+    assert "**[20:01:12.000 → 20:01:13.000] Lyra**  \nD'accord.\n" in markdown
 
 
 def test_quality_report_is_summarized_and_detailed(session: SessionInfo) -> None:

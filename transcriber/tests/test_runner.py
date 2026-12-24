@@ -68,6 +68,91 @@ def test_word_times_stay_inside_their_recording(make_session: Callable[..., Path
     assert piece.end == pytest.approx(SEGMENT_SECONDS)
 
 
+class ElidingTranscriber:
+    """« l'aventure » : faster-whisper rend « l » puis « 'aventure ». Ici, Whisper date le
+    fragment dans le second enregistrement, collé au premier dans le lot."""
+
+    def transcribe(self, audio: np.ndarray) -> list[TimedText]:
+        second = SEGMENT_SECONDS + GAP
+        words = (
+            Word(1.0, 1.4, " Vers"),
+            Word(1.4, 1.9, " l"),
+            Word(second, second + 0.4, "'aventure"),
+        )
+        return [TimedText(1.0, second + 0.4, " Vers l'aventure", words)]
+
+
+def test_a_fragment_stays_with_its_word_across_recordings(
+    make_session: Callable[..., Path],
+) -> None:
+    first, second = list_segments(load_session(make_session(segments={"111": [0, 60]})))
+
+    pieces = dict(
+        transcribe_segments([first, second], ElidingTranscriber(), audio_loader=fake_loader).pieces
+    )
+
+    [piece] = pieces[first]
+    assert piece.text == "Vers l'aventure"  # jamais « Vers l » d'un côté, « 'aventure » de l'autre
+    assert second not in pieces
+    assert piece.words[-1].outside  # daté par Whisper hors de cet enregistrement
+
+
+class EarlyTranscriber:
+    """Whisper fait commencer le premier mot du second enregistrement dans le silence
+    ajouté entre les deux, plus près du second que du premier."""
+
+    def transcribe(self, audio: np.ndarray) -> list[TimedText]:
+        second = SEGMENT_SECONDS + GAP
+        words = (
+            Word(second - 0.4, second - 0.1, " Alors"),
+            Word(second + 0.1, second + 0.5, " on"),
+            Word(second + 0.5, second + 0.9, " y"),
+            Word(second + 0.9, second + 1.3, " va."),
+        )
+        return [TimedText(second - 0.4, second + 1.3, " Alors on y va.", words)]
+
+
+def test_a_word_in_the_added_silence_goes_to_the_nearest_recording(
+    make_session: Callable[..., Path],
+) -> None:
+    first, second = list_segments(load_session(make_session(segments={"111": [0, 60]})))
+
+    transcription = transcribe_segments(
+        [first, second], EarlyTranscriber(), audio_loader=fake_loader
+    )
+
+    pieces = dict(transcription.pieces)
+    assert first not in pieces  # avant : « Alors » restait seul, collé à la fin du premier
+    [piece] = pieces[second]
+    assert piece.text == "Alors on y va."
+    alors, *others = piece.words
+    assert (alors.start, alors.end) == (0.0, 0.0)  # ramené au début de l'enregistrement
+    assert alors.outside  # heure incertaine, signalée dans la chronique
+    assert not any(word.outside for word in others)
+    # La transcription brute garde l'heure que Whisper avait donnée
+    [raw] = transcription.raw[second]
+    assert (raw.words[0].start, raw.words[0].end) == pytest.approx((-0.4, -0.1))
+
+
+def test_glued_words_are_separated_and_counted(make_session: Callable[..., Path]) -> None:
+    class Gluing:
+        def transcribe(self, audio: np.ndarray) -> list[TimedText]:
+            texts = [" Je", " vais", " dansDans", " la", " forêt."]
+            words = tuple(Word(i * 0.3, (i + 1) * 0.3, t) for i, t in enumerate(texts))
+            return [TimedText(0.0, 1.5, " Je vais dansDans la forêt.", words)]
+
+    [segment] = list_segments(load_session(make_session(segments={"111": [0]})))
+
+    transcription = transcribe_segments([segment], Gluing(), audio_loader=fake_loader)
+
+    [piece] = dict(transcription.pieces)[segment]
+    assert piece.text == "Je vais dans Dans la forêt."
+    assert piece.words[2].text == " dans Dans"  # mêmes heures, espace rétabli
+    assert transcription.glued_words == 1
+    [raw] = transcription.raw[segment]
+    assert raw.text == "Je vais dansDans la forêt."  # la transcription brute reste intacte
+
+
 class InventingTranscriber:
     def __init__(self, text: str) -> None:
         self.text = text

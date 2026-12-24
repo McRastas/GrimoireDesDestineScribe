@@ -46,12 +46,20 @@ class Batch:
     def locate(self, position: float) -> Placement:
         """Prise de parole qui contient ``position`` (secondes depuis le début du lot).
 
-        Une position tombée dans le silence entre deux prises de parole est rattachée
-        à la précédente.
+        Une position tombée dans le silence ajouté entre deux prises de parole est
+        rattachée à la plus proche (à la précédente en cas d'égalité) : Whisper étire
+        parfois le dernier mot d'une prise de parole dans ce silence, ou fait commencer
+        trop tôt le premier mot de la suivante.
         """
         offsets = [placement.offset for placement in self.placements]
         index = max(bisect.bisect_right(offsets, position) - 1, 0)
-        return self.placements[index]
+        current = self.placements[index]
+        if index + 1 < len(self.placements):
+            end = current.offset + current.duration
+            following = self.placements[index + 1]
+            if position > end and following.offset - position < position - end:
+                return following
+        return current
 
 
 def build_batches(

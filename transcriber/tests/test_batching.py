@@ -46,9 +46,13 @@ def test_locate_maps_a_position_to_its_segment() -> None:
     first, second = batch.placements
     assert batch.locate(0.0) is first
     assert batch.locate(1.5) is first
-    assert batch.locate(2.5) is first  # dans le silence qui suit : la prise de parole précédente
+    # Dans le silence ajouté entre les deux (de 2 à 3 s) : la plus proche
+    assert batch.locate(2.3) is first
+    assert batch.locate(2.5) is first  # à égale distance : la précédente
+    assert batch.locate(2.7) is second
     assert batch.locate(3.0) is second
     assert batch.locate(4.9) is second
+    assert batch.locate(6.0) is second  # après la dernière
 
 
 def test_unreadable_file_is_skipped() -> None:

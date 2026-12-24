@@ -148,6 +148,7 @@ def render_chronicle(
         tz,
         invented=transcription.invented,
         repeated_words=transcription.repeated_words,
+        glued_words=transcription.glued_words,
     )
     for alert in quality.alerts:
         logger.warning("Session %s, contrôle qualité : %s", session.session_id, alert)

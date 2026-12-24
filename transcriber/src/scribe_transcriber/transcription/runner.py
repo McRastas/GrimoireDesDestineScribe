@@ -18,7 +18,8 @@ from dataclasses import dataclass, field, replace
 
 from ..audio import ActivityDetector, AudioLoader, Batch, Placement, build_batches, load_audio
 from ..models import AudioSegment, TimedText, Word
-from .cleanup import collapse_repeated_words, collapse_text_loops, is_hallucination
+from ..text import attaches_to_previous, join_words
+from .cleanup import collapse_repeated_words, collapse_text_loops, is_hallucination, split_glued
 from .whisper import ModelLoadError, Transcriber
 
 logger = logging.getLogger(__name__)
@@ -46,7 +47,9 @@ class Transcription:
     Les inventions de Whisper y restent, signalées (``invented``, ``notes``)."""
 
     raw: dict[AudioSegment, list[TimedText]] = field(default_factory=dict)
-    """La même chose, telle que Whisper l'a produite : aucun traitement (transcription brute)."""
+    """La même chose, telle que Whisper l'a produite : aucun traitement (transcription brute).
+    Les temps y restent ceux de Whisper, même quand il plaçait un mot hors de la prise de
+    parole ; ``pieces`` les ramène à l'intérieur."""
 
     speech: dict[AudioSegment, Speech] | None = None
     """Voix détectée dans chaque prise de parole. ``None`` : pas de détection (banc d'essai,
@@ -60,6 +63,9 @@ class Transcription:
 
     repeated_words: int = 0
     """Mots retirés parce que répétés en boucle par Whisper (une note le signale)."""
+
+    glued_words: int = 0
+    """Espaces rétablis entre deux mots que Whisper avait collés (« dansDans »)."""
 
 
 def _format_elapsed(seconds: float) -> str:
@@ -115,8 +121,11 @@ def transcribe_segments(
 
         for piece in pieces:
             for placement, part in _split_by_placement(piece, batch):
+                # La transcription brute garde les temps de Whisper tels quels ; la
+                # chronique les ramène à l'intérieur de la prise de parole
                 result.raw.setdefault(placement.segment, []).append(part)
-                by_segment.setdefault(placement.segment, []).append(_clean(part, result))
+                kept = _clean(_inside(part, placement), result)
+                by_segment.setdefault(placement.segment, []).append(kept)
 
         if result.speech is not None and activity_detector is not None:
             _detect_speech(batch, activity_detector, result.speech)
@@ -143,10 +152,12 @@ def transcribe_segments(
 
 def _clean(piece: TimedText, result: Transcription) -> TimedText:
     """Signale ce que Whisper invente (voir cleanup.py), sans rien effacer en silence :
-    une phrase inventée est marquée, une boucle est réduite avec une note."""
+    une phrase inventée est marquée, une boucle est réduite avec une note, deux mots
+    collés retrouvent leur espace."""
     if is_hallucination(piece.text):
         result.invented += 1
         return replace(piece, invented=True)
+    piece = _unglue(piece, result)
     if not piece.words:
         text, notes = collapse_text_loops(piece.text)
         return replace(piece, text=text, notes=tuple(notes)) if notes else piece
@@ -157,8 +168,27 @@ def _clean(piece: TimedText, result: Transcription) -> TimedText:
     return TimedText(words[0].start, words[-1].end, _join(words), tuple(words), notes=tuple(notes))
 
 
+def _unglue(piece: TimedText, result: Transcription) -> TimedText:
+    """« dansDans » → « dans Dans », dans chaque mot (voir cleanup.split_glued)."""
+    if not piece.words:
+        text, count = split_glued(piece.text)
+        result.glued_words += count
+        return replace(piece, text=text) if count else piece
+    words: list[Word] = []
+    total = 0
+    for word in piece.words:
+        text, count = split_glued(word.text)
+        total += count
+        words.append(replace(word, text=text) if count else word)
+    if not total:
+        return piece
+    result.glued_words += total
+    return replace(piece, text=_join(words), words=tuple(words))
+
+
 def _split_by_placement(piece: TimedText, batch: Batch) -> list[tuple[Placement, TimedText]]:
-    """Rend chaque mot à la prise de parole qui le contient, avec des temps relatifs à elle.
+    """Rend chaque mot à la prise de parole qui le contient, avec des temps relatifs à elle,
+    tels que Whisper les a donnés (voir ``_inside`` pour les ramener à l'intérieur).
 
     Sans le détail des mots, la phrase entière va à la prise de parole où elle commence.
     """
@@ -172,9 +202,14 @@ def _split_by_placement(piece: TimedText, batch: Batch) -> list[tuple[Placement,
         ]
     groups: list[tuple[Placement, list[Word]]] = []
     for word in piece.words:
-        # Le milieu du mot décide : un mot à cheval sur une frontière reste entier
-        placement = batch.locate((word.start + word.end) / 2)
-        relative = _relative_word(word, placement)
+        if groups and attaches_to_previous(word.text):
+            # Un fragment (« 'aventure » après « l ») suit le mot qu'il complète
+            placement = groups[-1][0]
+        else:
+            # Le milieu du mot décide : un mot à cheval sur une frontière reste entier
+            placement = batch.locate((word.start + word.end) / 2)
+        offset = placement.offset
+        relative = replace(word, start=word.start - offset, end=word.end - offset)
         if groups and groups[-1][0] is placement:
             groups[-1][1].append(relative)
         else:
@@ -186,19 +221,35 @@ def _split_by_placement(piece: TimedText, batch: Batch) -> list[tuple[Placement,
     ]
 
 
-def _relative_word(word: Word, placement: Placement) -> Word:
-    """Temps du mot depuis le début de sa prise de parole, ramenés à l'intérieur de celle-ci :
-    Whisper fait parfois déborder un mot de quelques centièmes dans le silence ajouté."""
+def _inside(part: TimedText, placement: Placement) -> TimedText:
+    """Temps ramenés à l'intérieur de la prise de parole.
+
+    Whisper fait souvent déborder un mot de quelques centièmes dans le silence ajouté
+    entre deux enregistrements : rien de grave. Mais un mot dont il plaçait le milieu dans
+    ce silence est marqué ``outside`` : son heure est incertaine, la chronique le signale.
+    """
 
     def inside(seconds: float) -> float:
-        return min(max(seconds - placement.offset, 0.0), placement.duration)
+        return min(max(seconds, 0.0), placement.duration)
 
-    return Word(inside(word.start), inside(word.end), word.text, word.probability)
+    if not part.words:
+        return replace(part, start=inside(part.start), end=inside(part.end))
+    words = tuple(
+        replace(
+            word,
+            start=inside(word.start),
+            end=inside(word.end),
+            outside=not 0.0 <= (word.start + word.end) / 2 <= placement.duration,
+        )
+        for word in part.words
+    )
+    return replace(part, start=words[0].start, end=words[-1].end, words=words)
 
 
 def _join(words: list[Word] | tuple[Word, ...]) -> str:
-    """Les mots de Whisper gardent leur espace de tête : recollés, ils redonnent la phrase."""
-    return "".join(word.text for word in words).strip()
+    """Les mots de Whisper gardent leur espace de tête : recollés, ils redonnent la phrase
+    (avec l'espace qui manquerait au premier mot d'une phrase, voir text.join_words)."""
+    return join_words(word.text for word in words)
 
 
 def _detect_speech(

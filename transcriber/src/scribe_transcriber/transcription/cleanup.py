@@ -6,14 +6,19 @@ toujours signalé dans la chronique, jamais effacé en silence :
 - des phrases apprises sur des vidéos sous-titrées, qu'il « entend » dans le silence :
   repérées ici (``is_hallucination``), affichées à part dans la chronique ;
 - des boucles, le même bout de phrase répété au moins 4 fois de suite : réduites à une
-  seule fois, avec une note qui dit combien de fois il était répété.
+  seule fois, avec une note qui dit combien de fois il était répété ;
+- des mots collés sans espace (« dansDans ») : l'espace est rétabli, et le nombre de
+  corrections figure dans le contrôle qualité.
 La transcription brute, sans aucun traitement, est gardée à côté de la chronique.
 La mise au propre (style, jeu et hors-jeu, récit) revient à un second traitement.
 """
 
+import itertools
 import re
 from collections.abc import Sequence
 from typing import Protocol
+
+from ..text import join_words
 
 # Phrases que Whisper invente sur du silence ou du bruit, apprises sur des vidéos sous-titrées.
 # Un morceau qui en contient une est entièrement écarté.
@@ -98,7 +103,7 @@ def collapse_repeated_words[W: _HasText](words: Sequence[W]) -> tuple[list[W], l
         size, count = loop
         once = words[index : index + size]
         kept.extend(once)
-        notes.append(loop_note("".join(word.text for word in once).strip(), count))
+        notes.append(loop_note(join_words(word.text for word in once), count))
         index += size * count
     return kept, notes
 
@@ -117,3 +122,38 @@ def _find_loop(tokens: Sequence[str], index: int) -> tuple[int, int] | None:
         if count >= _MIN_LOOP_COUNT:
             return size, count
     return None
+
+
+def split_glued(text: str) -> tuple[str, int]:
+    """Rétablit l'espace entre deux mots que Whisper a collés : « dansDans » → « dans Dans ».
+
+    Deux mots collés se trahissent par une minuscule suivie d'une majuscule puis d'une
+    minuscule. On ne coupe que si le morceau de gauche est tout en minuscules (au moins
+    deux lettres), ou s'il répète celui de droite (« OuiOui »). Un nom propre comme
+    « McRastas » ou « LeBron » commence par une majuscule : il reste intact.
+    Renvoie le texte et le nombre d'espaces rétablis.
+    """
+    cuts = [
+        index
+        for index in range(1, len(text) - 1)
+        if text[index - 1].islower()
+        and text[index].isupper()
+        and text[index + 1].islower()
+        and _glued_at(text, index)
+    ]
+    if not cuts:
+        return text, 0
+    bounds = [0, *cuts, len(text)]
+    return " ".join(text[start:end] for start, end in itertools.pairwise(bounds)), len(cuts)
+
+
+def _glued_at(text: str, index: int) -> bool:
+    """Les lettres de part et d'autre de ``index`` forment-elles deux mots collés ?"""
+    start = index
+    while start > 0 and text[start - 1].isalpha():
+        start -= 1
+    end = index
+    while end < len(text) and text[end].isalpha():
+        end += 1
+    left, right = text[start:index], text[index:end]
+    return (len(left) >= 2 and left.islower()) or left.lower() == right.lower()

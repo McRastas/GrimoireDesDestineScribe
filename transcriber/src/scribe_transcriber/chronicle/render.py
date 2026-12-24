@@ -22,8 +22,9 @@ chevauchements et le moment à réécouter dans l'audio y figurent.
     Oui, quelques petites blagues de gamins, rien de grave.
 
 Le texte est celui de Whisper. Ce que Whisper a pu inventer n'est jamais effacé en
-silence : signalé entre crochets, à sa place. Corriger les noms propres ou reconstituer le
-récit relève d'un traitement à part, avec le contexte de la campagne.
+silence : signalé entre crochets, à sa place, comme une heure douteuse (« Horodatage
+incertain », voir timing.py). Corriger les noms propres ou reconstituer le récit relève
+d'un traitement à part, avec le contexte de la campagne.
 """
 
 import re
@@ -35,6 +36,7 @@ from zoneinfo import ZoneInfo
 from ..models import SessionInfo, Utterance
 from .overlaps import MIN_OVERLAP, Overlap, find_overlaps
 from .quality import QualityReport
+from .timing import timing_doubts
 
 _MARKDOWN_SPECIAL = re.compile(r"([\\*_~`|>#])")
 # Deux espaces en fin de ligne : retour à la ligne en Markdown, invisible dans le texte brut
@@ -85,6 +87,11 @@ def format_overlap(overlap: Overlap) -> str:
     who = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} et {names[-1]}"
     kind = "Chevauchement" if overlap.certain else "Chevauchement potentiel"
     return f"[{kind} avec {who} : {format_seconds(overlap.duration)}]"
+
+
+def format_timing_doubts(doubts: Sequence[str]) -> str:
+    """« [Horodatage incertain : durée nulle] », plusieurs raisons séparées par « ; »."""
+    return f"[Horodatage incertain : {' ; '.join(doubts)}]"
 
 
 def speaker_names(session: SessionInfo, utterances: Sequence[Utterance]) -> list[str]:
@@ -181,7 +188,8 @@ def _render_header(
         lines.append(f"- Modèle de transcription : {model}")
     lines.append(
         "- Horodatage : horloge commune à toutes les pistes, affiché à la milliseconde ; "
-        "précision réelle de quelques dixièmes de seconde"
+        "précision réelle de quelques dixièmes de seconde ; les heures douteuses sont "
+        "signalées (« Horodatage incertain »)"
     )
     minimum = format_seconds(MIN_OVERLAP)
     if speech_detected:
@@ -227,10 +235,12 @@ def _render_intervention(
     intervention: Utterance, overlap: Overlap | None, tz: ZoneInfo
 ) -> list[str]:
     """« **[18:12:52.410 → 18:12:59.030] McRastas** », les remarques entre crochets
-    (chevauchement, boucle réduite), puis le texte, et une ligne vide."""
+    (heure douteuse, chevauchement, boucle réduite), puis le texte, et une ligne vide."""
     clock = f"{format_clock(intervention.start, tz)} → {format_clock(intervention.end, tz)}"
     speaker = escape_markdown(intervention.speaker_name)
     lines = [f"**[{clock}] {speaker}**"]
+    if doubts := timing_doubts(intervention):
+        lines.append(format_timing_doubts(doubts))
     if overlap is not None:
         lines.append(format_overlap(overlap))
     lines += [f"[{note}]" for note in intervention.notes]

@@ -7,7 +7,9 @@ Gardée à côté de la chronique (``transcription-brute.json``), elle sert :
 - à rien d'autre : elle n'est jamais publiée.
 
 Les heures sont écrites au format ISO 8601, à la milliseconde, dans le fuseau de la
-chronique (par exemple « 2026-12-21T18:11:02.340+01:00 »).
+chronique (par exemple « 2026-12-21T18:11:02.340+01:00 »). Ce sont celles de Whisper :
+un mot qu'il plaçait dans le silence ajouté entre deux enregistrements garde cette heure,
+même hors de son enregistrement (la chronique l'y ramène, et signale l'heure incertaine).
 """
 
 from collections.abc import Sequence

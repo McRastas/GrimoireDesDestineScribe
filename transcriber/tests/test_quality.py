@@ -11,6 +11,7 @@ import pytest
 from fakes import FakeActivityDetector, FakeTranscriber, fake_loader
 from scribe_transcriber.chronicle import (
     Overlap,
+    QualityReport,
     build_utterances,
     check_quality,
     find_overlaps,
@@ -46,6 +47,10 @@ def scene(settings: Settings, make_session: Callable[..., Path]) -> dict:
 
 
 def check(scene: dict, settings: Settings, **changes: object) -> list[str]:
+    return report_for(scene, settings, **changes).alerts
+
+
+def report_for(scene: dict, settings: Settings, **changes: object) -> QualityReport:
     values = {**scene, **changes}
     transcription = values["transcription"]
     interventions = values["interventions"]
@@ -59,8 +64,9 @@ def check(scene: dict, settings: Settings, **changes: object) -> list[str]:
         interventions,
         values.get("overlaps", find_overlaps(interventions)),
         settings.timezone,
+        glued_words=values.get("glued_words", 0),
     )
-    return report.alerts
+    return report
 
 
 def test_a_clean_transcription_has_no_alert(scene: dict, settings: Settings) -> None:
@@ -115,6 +121,22 @@ def test_a_duplicated_reply_is_reported(scene: dict, settings: Settings) -> None
     assert any(alert.startswith("Répliques en double") for alert in alerts)
 
 
+def test_doubtful_times_are_counted_without_alert(scene: dict, settings: Settings) -> None:
+    first, *rest = scene["interventions"]
+    instant = replace(first, end=first.start, words=(replace(first.words[0], end=first.start),))
+
+    report = report_for(scene, settings, interventions=[instant, *rest])
+
+    assert "Horodatages incertains : 1 (signalés à leur place)" in report.facts
+    # Pas une alerte : l'heure est douteuse, mais rien n'est perdu ni incohérent
+    assert not any("incertain" in alert for alert in report.alerts)
+
+
+def test_glued_words_are_counted(scene: dict, settings: Settings) -> None:
+    report = report_for(scene, settings, glued_words=2)
+    assert "Espaces rétablis entre deux mots collés par Whisper (« dansDans ») : 2" in report.facts
+
+
 def test_an_inconsistent_overlap_is_reported(scene: dict, settings: Settings) -> None:
     interventions: list[Utterance] = scene["interventions"]
     overlaps: list[Overlap | None] = [None] * len(interventions)
@@ -137,6 +159,7 @@ def test_the_chronicle_reports_its_checks(
     assert "- Chevauchements : voix détectée sur chaque piste, 0,3 s au moins" in chronicle.markdown
     assert "- Contrôle qualité : aucun problème détecté" in chronicle.markdown
     assert "- Prises de parole : 3 enregistrées, 3 avec du texte" in chronicle.markdown
+    assert "- Horodatages incertains : 0 (signalés à leur place)" in chronicle.markdown
 
 
 def test_raw_transcript_is_written_beside_the_chronicle(
