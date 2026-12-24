@@ -13,6 +13,7 @@
  */
 
 import * as consentCommand from './consent.js';
+import * as help from './help.js';
 import { ListeningRegistry } from './listening.js';
 import { replyError } from './messages.js';
 import * as start from './start.js';
@@ -31,7 +32,7 @@ export { replyError } from './messages.js';
  * @property {ListeningRegistry} listening  écoutes en cours, une par serveur
  */
 
-const commands = [start, stop, status, consentCommand];
+const commands = [start, stop, status, consentCommand, help];
 
 /** Définitions à enregistrer auprès de Discord au démarrage du bot. */
 export const commandDefinitions = commands.map((command) => command.data);

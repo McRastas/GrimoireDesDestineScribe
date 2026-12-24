@@ -20,6 +20,7 @@ const CONFIG = /** @type {import('../src/config.js').Config} */ ({
   inactivityMs: 30 * 60_000,
   segmentSilenceMs: 1000,
   ownerGraceMs: 60_000,
+  keepAllAudio: false,
 });
 
 async function handlerWithEmptyConsents() {
@@ -118,10 +119,10 @@ test('les deux boutons de la demande ont la même couleur : aucun choix mis en a
   assert.equal(accept.style, refuse.style);
 });
 
-test('les quatre commandes sont déclarées à Discord', () => {
+test('les cinq commandes sont déclarées à Discord', () => {
   assert.deepEqual(
     commandDefinitions.map((c) => c.toJSON().name),
-    ['ecoute-debut', 'ecoute-fin', 'ecoute-statut', 'ecoute-accord'],
+    ['ecoute-debut', 'ecoute-fin', 'ecoute-statut', 'ecoute-accord', 'ecoute-aide'],
   );
 });
 

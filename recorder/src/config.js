@@ -39,6 +39,25 @@ function positiveInt(name, fallback) {
   return value;
 }
 
+// Mêmes valeurs que le transcripteur (transcriber/.../config.py), qui lit le même .env
+const TRUE_VALUES = new Set(['1', 'true', 'yes', 'oui', 'on']);
+const FALSE_VALUES = new Set(['0', 'false', 'no', 'non', 'off', '']);
+
+/**
+ * Oui ou non : true/false, oui/non, 1/0…
+ * @param {string} name
+ * @param {boolean} fallback
+ * @returns {boolean}
+ */
+function boolean(name, fallback) {
+  const raw = process.env[name];
+  if (raw === undefined) return fallback;
+  const normalized = raw.trim().toLowerCase();
+  if (TRUE_VALUES.has(normalized)) return true;
+  if (FALSE_VALUES.has(normalized)) return false;
+  throw new Error(`${name} doit valoir true ou false (reçu : "${raw}")`);
+}
+
 /**
  * @typedef {object} Config
  * @property {string} token
@@ -48,6 +67,8 @@ function positiveInt(name, fallback) {
  * @property {number} inactivityMs
  * @property {number} segmentSilenceMs
  * @property {number} ownerGraceMs  délai avant l'arrêt quand le lanceur quitte le salon
+ * @property {boolean} keepAllAudio  SCRIBE_KEEP_AUDIO, réglage de dépannage du transcripteur :
+ *   l'audio de tous les joueurs est gardé après publication ; /ecoute-aide le signale
  */
 
 /** @returns {Readonly<Config>} */
@@ -60,5 +81,6 @@ export function loadConfig() {
     inactivityMs: positiveInt('SCRIBE_INACTIVITY_MINUTES', 30) * 60_000,
     segmentSilenceMs: positiveInt('SCRIBE_SEGMENT_SILENCE_MS', 1000),
     ownerGraceMs: positiveInt('SCRIBE_OWNER_GRACE_SECONDS', 60) * 1000,
+    keepAllAudio: boolean('SCRIBE_KEEP_AUDIO', false),
   });
 }

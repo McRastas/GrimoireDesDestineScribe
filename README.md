@@ -1,11 +1,71 @@
 # GrimoireDesDestineScribe
 
-**Le Scribe** écoute les parties de jeu de rôle dans un salon vocal Discord et publie
-le lendemain une chronique écrite en Markdown, avec qui a dit quoi et à quelle heure.
+**Le Scribe** est un bot Discord qui garde la mémoire des parties de jeu de rôle : il
+écoute le salon vocal pendant la partie et publie, la nuit suivante, une chronique écrite
+de ce qui s'y est dit, avec qui a dit quoi et à quelle heure.
 
 Bot compagnon de [GrimoireDesDestineBOT](https://github.com/McRastas/GrimoireDesDestineBOT).
+Dans Discord, `/ecoute-aide` explique tout cela aux joueurs.
 
-## Fonctionnement
+## À quoi il sert
+
+- **Au meneur** : retrouver un nom, une promesse ou un indice donné trois parties plus tôt,
+  sans prendre de notes en jouant.
+- **Aux joueurs** : relire la partie, ou la rattraper quand on l'a manquée.
+- **À la suite** : la chronique est faite pour être reprise par une intelligence
+  artificielle (résumé, récit), à qui revient le tri entre jeu et hors-jeu.
+
+## Comment se passe une partie
+
+1. Un joueur tape `/ecoute-debut` depuis son salon vocal. Le Scribe l'annonce
+   publiquement et demande l'accord de chacun : **J'accepte** ou **Je refuse**.
+2. Seules les voix de ceux qui acceptent sont enregistrées, un petit fichier audio par
+   prise de parole.
+3. `/ecoute-fin` arrête l'écoute. Elle s'arrête aussi quand celui qui l'a lancée quitte le
+   salon, ou après 30 minutes sans personne qui parle.
+4. La nuit, la reconnaissance vocale (Whisper) tourne sur la machine de l'organisateur,
+   par exemple une Raspberry Pi : aucun service en ligne ne reçoit les enregistrements. La
+   chronique, du texte seulement, est publiée dans le salon des chroniques, puis l'audio
+   est supprimé.
+
+## Ce que le Scribe ne fait jamais
+
+- enregistrer quelqu'un qui n'a pas dit oui : sans réponse, rien n'est reçu ni écrit ;
+- écouter en cachette : chaque écoute est annoncée publiquement, avec la liste des
+  enregistrés ;
+- lire les salons écrits ou les messages privés : il n'y a pas accès ;
+- reconnaître les voix ou analyser la façon de parler : c'est Discord qui lui dit qui parle ;
+- publier l'audio : seule la chronique écrite est publiée ;
+- nommer ceux qui refusent : seul leur nombre apparaît.
+
+Chacun voit et change son choix à tout moment avec `/ecoute-accord`, sans que personne
+d'autre voie sa réponse. Refuser en cours de partie efface ce qu'on a dit depuis son début
+(détails dans « Demande d'accord » et « Confidentialité »).
+
+## Ses limites
+
+- la chronique est un aide-mémoire, pas un procès-verbal : la reconnaissance vocale se
+  trompe, surtout sur les noms propres et quand plusieurs personnes parlent en même temps ;
+- tout ce qui est dit pendant l'écoute est retranscrit, hors-jeu et apartés compris ;
+- Whisper « entend » parfois des phrases dans le silence : elles sont signalées et écartées ;
+- les heures sont justes à quelques dixièmes de seconde ; les heures douteuses sont signalées ;
+- sur une Raspberry Pi 5, une partie de 3 heures demande 2 à 3 heures de calcul : la
+  chronique arrive le lendemain, pas en direct.
+
+## Aide dans Discord : `/ecoute-aide`
+
+`/ecoute-aide` affiche tout cela aux joueurs : pendant la partie, la nuit suivante, ce que
+le Scribe ne fait jamais, les choix de chacun, les limites, où sont les données, avec un
+lien vers ce code. Seul celui qui tape la commande voit la réponse, avec son choix actuel
+et les boutons pour répondre. `/ecoute-aide partager:True` la montre à toute la table, sans
+le choix de personne : pratique avant la première partie.
+
+Les durées et le rôle affichés suivent les réglages du Scribe (`SCRIBE_INACTIVITY_MINUTES`,
+`SCRIBE_OWNER_GRACE_SECONDS`, `SCRIBE_ROLE_ID`), et le réglage de dépannage
+`SCRIBE_KEEP_AUDIO=true` y est signalé. Le texte vit dans `recorder/src/commands/help.js`,
+à mettre à jour quand le comportement du Scribe change.
+
+## Fonctionnement technique
 
 ```
           pendant la partie                              la nuit (cron)
@@ -143,6 +203,8 @@ durer plus de 10 heures. Deux protections le permettent :
 | `/ecoute-fin` | Arrête l'écoute et sauvegarde la session (réservé à celui qui l'a lancée) |
 | `/ecoute-statut` | Durée, lanceur, joueurs enregistrés ou non, nombre de prises de parole (visible par toi seul) |
 | `/ecoute-accord` | Voir ou changer ton accord, à tout moment (visible par toi seul) |
+| `/ecoute-aide` | Ce que fait le Scribe, ce qu'il ne fait jamais, tes choix et ses limites (visible par toi seul, avec ton choix actuel) |
+| `/ecoute-aide partager:True` | La même aide, montrée à toute la table |
 
 Une seule écoute à la fois par serveur, sous la responsabilité du joueur qui l'a lancée :
 
@@ -624,6 +686,7 @@ recorder/src/                      Node.js : pendant la partie
 │   ├── index.js                   aiguillage : une commande par fichier
 │   ├── start.js, stop.js,         /ecoute-debut, /ecoute-fin,
 │   │   status.js, consent.js      /ecoute-statut, /ecoute-accord et ses boutons
+│   ├── help.js                    /ecoute-aide : ce que fait le Scribe, ses limites
 │   ├── listening.js               écoutes en cours (une par serveur) et leur annonce
 │   ├── voice-states.js            arrivées et départs dans le salon
 │   ├── messages.js, buttons.js    textes et boutons
@@ -677,7 +740,7 @@ Les règles qui guident ce découpage :
 
 - [ ] Mise au propre par un modèle de langage (séparer le jeu du hors-jeu, style narratif)
 - [ ] Publication en plusieurs messages dans un fil, en plus du fichier joint
-- [ ] Retrait des répétitions en boucle que Whisper produit parfois
+- [x] Réduction des répétitions en boucle que Whisper produit parfois (signalée par une note)
 
 ## Licence
 
