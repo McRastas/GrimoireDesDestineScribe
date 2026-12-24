@@ -71,10 +71,12 @@ def test_an_unknown_machine_is_explained() -> None:
         ensure_local("http://pc-salon:1234/v1", resolver=unknown)
 
 
-def model_with(handler, settings: NarrationSettings = SETTINGS) -> LocalModel:
+def model_with(
+    handler, settings: NarrationSettings = SETTINGS, addresses: tuple[str, ...] = ("192.168.1.20",)
+) -> LocalModel:
     client = httpx.Client(transport=httpx.MockTransport(handler))
     return LocalModel(
-        settings, client=client, resolver=lambda _: ["192.168.1.20"], sleep=lambda _: None
+        settings, client=client, resolver=lambda _: list(addresses), sleep=lambda _: None
     )
 
 
@@ -119,11 +121,36 @@ def test_server_errors_are_explained() -> None:
     with pytest.raises(NarrationError, match="/v1"):
         model_with(lambda _: httpx.Response(404)).complete("s", "p", max_tokens=10)
 
-    def down(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("refusé")
 
-    with pytest.raises(NarrationError, match="lancé"):
-        model_with(down).complete("s", "p", max_tokens=10)
+@pytest.mark.parametrize(
+    ("url", "addresses", "error", "expected"),
+    [
+        # Refus : serveur arrêté, ou ouvert à son ordinateur seul
+        ("http://192.168.1.20:1234/v1", ("192.168.1.20",), httpx.ConnectError, "réseau local"),
+        # Aucune réponse : machine éteinte, ou pare-feu qui avale la demande
+        ("http://192.168.1.20:1234/v1", ("192.168.1.20",), httpx.ConnectTimeout, "pare-feu"),
+        # Dans Docker, localhost désigne le conteneur du Scribe, pas la machine
+        (
+            "http://localhost:1234/v1",
+            ("127.0.0.1", "::1"),
+            httpx.ConnectError,
+            r"http://host\.docker\.internal:1234/v1",
+        ),
+    ],
+)
+def test_an_unreachable_server_is_explained(
+    url: str, addresses: tuple[str, ...], error: type[httpx.TransportError], expected: str
+) -> None:
+    attempts: list[httpx.Request] = []
+
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        attempts.append(request)
+        raise error("injoignable")
+
+    model = model_with(unreachable, NarrationSettings(url=url, model="gemma-3-12b"), addresses)
+    with pytest.raises(NarrationError, match=expected):
+        model.complete("s", "p", max_tokens=10)
+    assert len(attempts) == 2  # un nouvel essai avant d'abandonner
 
 
 # --- Passages ---

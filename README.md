@@ -453,11 +453,28 @@ quantifiée sur 4 bits, selon la mémoire de la carte graphique : à peu près 6
 cette réflexion peut prendre toute la place de la réponse ; le Scribe le signale alors
 dans le journal. `scribe-relecture` permet de comparer plusieurs modèles (voir plus bas).
 
-Serveur lancé sur la machine du Scribe elle-même : le conteneur la joint par
-`http://host.docker.internal:<port>/v1` (déjà prévu dans `docker-compose.yml`).
+**`<machine>`, c'est l'ordinateur qui fait tourner le serveur de modèles**, pas la Raspberry
+Pi : son adresse sur le réseau local (LM Studio l'affiche une fois l'accès au réseau local
+activé). Depuis la Raspberry Pi, cette commande vérifie qu'elle le joint, et donne le nom
+exact du modèle (champ `"id"`) :
 
-Le nom exact du modèle se lit depuis la Raspberry Pi : `curl http://<machine>:<port>/v1/models`
-répond la liste des modèles du serveur (et vérifie au passage que la Pi le joint).
+```bash
+curl -m 5 http://<machine>:<port>/v1/models
+```
+
+- refus immédiat (« Could not connect … after 0 ms ») : la machine répond, mais aucun
+  serveur n'écoute sur ce port pour le réseau (serveur arrêté, ou ouvert à son ordinateur
+  seul) ;
+- rien au bout de 5 secondes : machine éteinte, ou pare-feu qui bloque le port (sous
+  Windows, autoriser LM Studio pour les réseaux privés).
+
+Pour que l'adresse de l'ordinateur ne change pas, la réserver dans la box. Le Scribe donne
+les mêmes pistes dans son journal quand il ne joint pas le serveur.
+
+Serveur lancé sur la machine du Scribe elle-même : le conteneur la joint par
+`http://host.docker.internal:<port>/v1` (déjà prévu dans `docker-compose.yml`), jamais par
+`localhost`, qui désigne le conteneur ; le serveur doit alors écouter au-delà de sa machine
+(Ollama : `OLLAMA_HOST=0.0.0.0`).
 
 **La fenêtre de contexte compte.** C'est la quantité de texte que le modèle lit d'un coup.
 Ollama la règle par défaut à 4 096 jetons ; le Scribe découpe donc la partie en passages
