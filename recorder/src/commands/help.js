@@ -1,6 +1,7 @@
 /**
  * /ecoute-aide : ce que fait le Scribe, ce qu'il ne fait jamais, et comment chacun garde
- * la main sur sa voix.
+ * la main sur sa voix. Le texte suit la configuration : avec un modèle de langage local
+ * (SCRIBE_NARRATION_URL), la chronique publiée est un récit, et l'aide le dit.
  *
  * Un accord n'est vraiment libre que s'il est éclairé : cette aide dit tout, simplement,
  * avant de cliquer sur « J'accepte ». Par défaut, seul celui qui tape la commande la voit,
@@ -59,13 +60,14 @@ export async function execute(interaction, { config, consents }) {
 }
 
 /**
- * L'aide, avec les réglages de ce Scribe (durées, rôle, mode de dépannage).
+ * L'aide, avec les réglages de ce Scribe (durées, rôle, récit, mode de dépannage).
  * @param {import('../config.js').Config} config
  */
 export function helpEmbed(config) {
   const role = config.allowedRoleId ? ` (réservé au rôle ${roleMention(config.allowedRoleId)})` : '';
   const grace = plural(config.ownerGraceMs / 1000, 'seconde');
   const inactivity = plural(config.inactivityMs / 60_000, 'minute');
+  const story = config.narrationEnabled;
 
   return new EmbedBuilder()
     .setColor(HELP_COLOR)
@@ -92,11 +94,19 @@ export function helpEmbed(config) {
       {
         name: '🌙 La nuit suivante',
         value: bullets([
-          // transcriber/ : Whisper tourne sur la machine, sans service en ligne
-          "La reconnaissance vocale (Whisper) tourne **sur la machine de l'organisateur qui " +
-            "héberge le Scribe** : aucun service en ligne, aucune intelligence artificielle sur " +
-            'internet ne reçoit les enregistrements.',
-          'La chronique, du texte seulement, est publiée dans le salon des chroniques.',
+          // transcriber/ : Whisper tourne sur la machine, sans service en ligne ; le modèle de
+          // langage aussi, sur le réseau local (narration/client.py refuse toute autre adresse)
+          story
+            ? "La reconnaissance vocale (Whisper), puis un modèle de langage qui écrit le récit, " +
+              "tournent **sur les machines de l'organisateur** : aucun service en ligne, aucune " +
+              'intelligence artificielle sur internet ne reçoit les enregistrements ni leur texte.'
+            : "La reconnaissance vocale (Whisper) tourne **sur la machine de l'organisateur qui " +
+              "héberge le Scribe** : aucun service en ligne, aucune intelligence artificielle sur " +
+              'internet ne reçoit les enregistrements.',
+          story
+            ? 'La chronique publiée est un **récit** de la partie, scène par scène : le hors-jeu ' +
+              "personnel n'y figure pas. La transcription complète reste sur la machine, jamais publiée."
+            : 'La chronique, du texte seulement, est publiée dans le salon des chroniques.',
           // transcriber : SCRIBE_KEEP_AUDIO, réglage de dépannage partagé dans le .env
           config.keepAllAudio
             ? "⚠️ **Mode de dépannage actif** : l'audio de tous les joueurs enregistrés est " +
@@ -139,10 +149,19 @@ export function helpEmbed(config) {
       {
         name: '⚠️ Les limites',
         value: bullets([
+          ...(story
+            ? [
+                'Le récit est écrit par un modèle de langage : il peut se tromper, résumer trop ' +
+                  'vite ou mal attribuer une réplique. Chaque scène porte ses heures, pour vérifier.',
+              ]
+            : []),
           'La chronique est un aide-mémoire, pas un procès-verbal : la reconnaissance vocale se ' +
             'trompe, surtout sur les noms propres et quand plusieurs personnes parlent en même temps.',
-          "Tout ce qui est dit pendant l'écoute est retranscrit, hors-jeu et apartés compris : " +
-            "le tri entre jeu et hors-jeu n'est pas fait.",
+          story
+            ? "Tout ce qui est dit pendant l'écoute est retranscrit sur la machine, hors-jeu " +
+              'compris ; le récit publié laisse de côté le hors-jeu personnel.'
+            : "Tout ce qui est dit pendant l'écoute est retranscrit, hors-jeu et apartés compris : " +
+              "le tri entre jeu et hors-jeu n'est pas fait.",
           // transcriber/transcription/cleanup.py : phrases inventées signalées, jamais mêlées au texte
           'Whisper « entend » parfois des phrases dans le silence : elles sont signalées et écartées.',
           // transcriber/chronicle/timing.py
@@ -152,9 +171,14 @@ export function helpEmbed(config) {
       {
         name: '🗂️ Où sont tes données',
         value: bullets([
-          "Sur la machine de l'organisateur : les fichiers audio jusqu'à la transcription (plus " +
-            "longtemps si tu as accepté qu'on les garde), une transcription brute jamais publiée " +
-            "(effacée si tu retires ton accord), et l'historique daté de tes choix, qui prouve ton accord.",
+          story
+            ? "Sur les machines de l'organisateur : les fichiers audio jusqu'à la transcription " +
+              "(plus longtemps si tu as accepté qu'on les garde), la transcription complète, jamais " +
+              "publiée (effacée si tu retires ton accord), et l'historique daté de tes choix, qui " +
+              'prouve ton accord.'
+            : "Sur la machine de l'organisateur : les fichiers audio jusqu'à la transcription (plus " +
+              "longtemps si tu as accepté qu'on les garde), une transcription brute jamais publiée " +
+              "(effacée si tu retires ton accord), et l'historique daté de tes choix, qui prouve ton accord.",
           'La chronique reste lisible par tous ceux qui ont accès au salon des chroniques.',
           `Le code du Scribe est public : chacun peut vérifier qu'il fait ce qu'il dit, sur [GitHub](${SOURCE_URL}).`,
         ]),

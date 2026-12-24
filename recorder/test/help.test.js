@@ -21,6 +21,7 @@ const CONFIG = /** @type {import('../src/config.js').Config} */ ({
   segmentSilenceMs: 1000,
   ownerGraceMs: 60_000,
   keepAllAudio: false,
+  narrationEnabled: false,
 });
 
 /** Tout le texte de l'aide, rubriques comprises. */
@@ -63,7 +64,8 @@ test("/ecoute-aide est déclarée, avec l'option facultative « partager »", ()
 });
 
 test("l'aide tient dans les limites de Discord", () => {
-  for (const config of [CONFIG, { ...CONFIG, allowedRoleId: '123456789012345678', keepAllAudio: true }]) {
+  const everything = { ...CONFIG, allowedRoleId: '123456789012345678', keepAllAudio: true, narrationEnabled: true };
+  for (const config of [CONFIG, everything]) {
     const embed = helpEmbed(config).toJSON();
     const fields = embed.fields ?? [];
     assert.ok((embed.title ?? '').length <= 256);
@@ -103,6 +105,19 @@ test("l'aide reprend les réglages de ce Scribe", () => {
   // Réglage de dépannage : l'aide ne promet plus la suppression de l'audio
   assert.match(custom, /Mode de dépannage actif/);
   assert.doesNotMatch(custom, /Les fichiers audio sont ensuite supprimés/);
+});
+
+test("avec le récit, l'aide explique ce qui est publié et ce qui ne l'est pas", () => {
+  const plain = helpText();
+  assert.match(plain, /La chronique, du texte seulement/);
+  assert.doesNotMatch(plain, /modèle de langage/);
+
+  const story = helpText({ ...CONFIG, narrationEnabled: true });
+  assert.match(story, /un modèle de langage qui écrit le récit, tournent \*\*sur les machines de l'organisateur\*\*/);
+  assert.match(story, /ne reçoit les enregistrements ni leur texte/);
+  assert.match(story, /le hors-jeu personnel n'y figure pas/);
+  assert.match(story, /La transcription complète reste sur la machine, jamais publiée/);
+  assert.match(story, /Le récit est écrit par un modèle de langage : il peut se tromper/);
 });
 
 test('en privé, chacun voit son propre choix et les boutons pour répondre', async () => {

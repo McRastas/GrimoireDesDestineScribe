@@ -69,6 +69,8 @@ function boolean(name, fallback) {
  * @property {number} ownerGraceMs  délai avant l'arrêt quand le lanceur quitte le salon
  * @property {boolean} keepAllAudio  SCRIBE_KEEP_AUDIO, réglage de dépannage du transcripteur :
  *   l'audio de tous les joueurs est gardé après publication ; /ecoute-aide le signale
+ * @property {boolean} narrationEnabled  SCRIBE_NARRATION_URL renseignée : le transcripteur
+ *   publie un récit écrit par un modèle de langage local ; /ecoute-aide l'explique
  */
 
 /** @returns {Readonly<Config>} */
@@ -82,5 +84,6 @@ export function loadConfig() {
     segmentSilenceMs: positiveInt('SCRIBE_SEGMENT_SILENCE_MS', 1000),
     ownerGraceMs: positiveInt('SCRIBE_OWNER_GRACE_SECONDS', 60) * 1000,
     keepAllAudio: boolean('SCRIBE_KEEP_AUDIO', false),
+    narrationEnabled: optional('SCRIBE_NARRATION_URL') !== null,
   });
 }

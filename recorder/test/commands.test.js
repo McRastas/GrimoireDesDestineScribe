@@ -21,6 +21,7 @@ const CONFIG = /** @type {import('../src/config.js').Config} */ ({
   segmentSilenceMs: 1000,
   ownerGraceMs: 60_000,
   keepAllAudio: false,
+  narrationEnabled: false,
 });
 
 async function handlerWithEmptyConsents() {

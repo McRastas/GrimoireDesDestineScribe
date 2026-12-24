@@ -2,7 +2,8 @@
 
 **Le Scribe** est un bot Discord qui garde la mémoire des parties de jeu de rôle : il
 écoute le salon vocal pendant la partie et publie, la nuit suivante, une chronique écrite
-de ce qui s'y est dit, avec qui a dit quoi et à quelle heure.
+de ce qui s'y est dit. Soit la transcription, avec qui a dit quoi et à quelle heure ; soit,
+avec un modèle de langage qui tourne chez soi, un récit de la partie, scène par scène.
 
 Bot compagnon de [GrimoireDesDestineBOT](https://github.com/McRastas/GrimoireDesDestineBOT).
 Dans Discord, `/ecoute-aide` explique tout cela aux joueurs.
@@ -12,8 +13,9 @@ Dans Discord, `/ecoute-aide` explique tout cela aux joueurs.
 - **Au meneur** : retrouver un nom, une promesse ou un indice donné trois parties plus tôt,
   sans prendre de notes en jouant.
 - **Aux joueurs** : relire la partie, ou la rattraper quand on l'a manquée.
-- **À la suite** : la chronique est faite pour être reprise par une intelligence
-  artificielle (résumé, récit), à qui revient le tri entre jeu et hors-jeu.
+- **Au récit** : avec un modèle de langage local, la chronique devient un récit de la partie,
+  scène par scène, avec un résumé et ce qu'il faut retenir ; le hors-jeu personnel n'y
+  figure pas (voir « Récit par un modèle de langage local »).
 
 ## Comment se passe une partie
 
@@ -24,8 +26,10 @@ Dans Discord, `/ecoute-aide` explique tout cela aux joueurs.
 3. `/ecoute-fin` arrête l'écoute. Elle s'arrête aussi quand celui qui l'a lancée quitte le
    salon, ou après 30 minutes sans personne qui parle.
 4. La nuit, la reconnaissance vocale (Whisper) tourne sur la machine de l'organisateur,
-   par exemple une Raspberry Pi : aucun service en ligne ne reçoit les enregistrements. La
-   chronique, du texte seulement, est publiée dans le salon des chroniques, puis l'audio
+   par exemple une Raspberry Pi : aucun service en ligne ne reçoit les enregistrements. Si
+   un modèle de langage local est configuré, il écrit ensuite le récit de la partie.
+5. La chronique (le récit, ou à défaut la transcription) est publiée dans le salon des
+   chroniques : un post de forum ou un fil par partie, ou un simple message. Puis l'audio
    est supprimé.
 
 ## Ce que le Scribe ne fait jamais
@@ -36,6 +40,8 @@ Dans Discord, `/ecoute-aide` explique tout cela aux joueurs.
 - lire les salons écrits ou les messages privés : il n'y a pas accès ;
 - reconnaître les voix ou analyser la façon de parler : c'est Discord qui lui dit qui parle ;
 - publier l'audio : seule la chronique écrite est publiée ;
+- envoyer le texte des parties sur internet : le modèle de langage doit tourner sur le
+  réseau local, toute autre adresse est refusée ;
 - nommer ceux qui refusent : seul leur nombre apparaît.
 
 Chacun voit et change son choix à tout moment avec `/ecoute-accord`, sans que personne
@@ -46,6 +52,8 @@ d'autre voie sa réponse. Refuser en cours de partie efface ce qu'on a dit depui
 
 - la chronique est un aide-mémoire, pas un procès-verbal : la reconnaissance vocale se
   trompe, surtout sur les noms propres et quand plusieurs personnes parlent en même temps ;
+- le récit est écrit par un modèle de langage : il peut se tromper, résumer trop vite ou
+  mal attribuer une réplique ; chaque scène porte ses heures, pour vérifier ;
 - tout ce qui est dit pendant l'écoute est retranscrit, hors-jeu et apartés compris ;
 - Whisper « entend » parfois des phrases dans le silence : elles sont signalées et écartées ;
 - les heures sont justes à quelques dixièmes de seconde ; les heures douteuses sont signalées ;
@@ -61,8 +69,9 @@ et les boutons pour répondre. `/ecoute-aide partager:True` la montre à toute l
 le choix de personne : pratique avant la première partie.
 
 Les durées et le rôle affichés suivent les réglages du Scribe (`SCRIBE_INACTIVITY_MINUTES`,
-`SCRIBE_OWNER_GRACE_SECONDS`, `SCRIBE_ROLE_ID`), et le réglage de dépannage
-`SCRIBE_KEEP_AUDIO=true` y est signalé. Le texte vit dans `recorder/src/commands/help.js`,
+`SCRIBE_OWNER_GRACE_SECONDS`, `SCRIBE_ROLE_ID`). Avec un modèle de langage configuré
+(`SCRIBE_NARRATION_URL`), l'aide explique que la chronique publiée est un récit. Le réglage
+de dépannage `SCRIBE_KEEP_AUDIO=true` y est signalé. Le texte vit dans `recorder/src/commands/help.js`,
 à mettre à jour quand le comportement du Scribe change.
 
 ## Fonctionnement technique
@@ -74,9 +83,9 @@ Les durées et le rôle affichés suivent les réglages du Scribe (`SCRIBE_INACT
 │ /ecoute-debut → rejoint le     │  data/     │ faster-whisper sur chaque fichier    │
 │ salon, demande l'accord, un    │ ─────────▶ │ → répliques triées par heure         │
 │ fichier Ogg par prise de       │ sessions/  │ → chronique Markdown                 │
-│ parole des joueurs d'accord    │ accords    │ → publication par webhook Discord    │
-│ /ecoute-fin ou 30 min de       │            │ → suppression de l'audio             │
-│ silence → session.json         │            │                                      │
+│ parole des joueurs d'accord    │ accords    │ → récit par un modèle local (option) │
+│ /ecoute-fin ou 30 min de       │            │ → publication : fil, forum, message  │
+│ silence → session.json         │            │ → suppression de l'audio             │
 └────────────────────────────────┘            └──────────────────────────────────────┘
 ```
 
@@ -100,9 +109,11 @@ Les durées et le rôle affichés suivent les réglages du Scribe (`SCRIBE_INACT
 1. Sur le portail développeur Discord, créer une application « Le Scribe », onglet **Bot** :
    copier le jeton. Aucune intention privilégiée n'est nécessaire.
 2. Onglet **OAuth2** : inviter le bot avec les portées `bot` et `applications.commands`, et les
-   permissions **Voir les salons**, **Se connecter**, **Envoyer des messages**.
-3. Dans le salon où publier les chroniques (par exemple `#rp-écrit`) : **Modifier le salon →
-   Intégrations → Webhooks → Nouveau webhook**, puis copier son adresse.
+   permissions **Voir les salons**, **Se connecter**, **Envoyer des messages**. Pour publier
+   en fil dans un salon texte, ajouter **Créer des fils publics** (inutile pour un forum).
+3. Dans le salon où publier les chroniques (un salon texte comme `#rp-écrit`, ou un forum
+   comme `#chroniques`) : **Modifier le salon → Intégrations → Webhooks → Nouveau
+   webhook**, puis copier son adresse (voir « Publication sur Discord »).
 
 ### 2. Configurer
 
@@ -258,7 +269,8 @@ Arrêt : /ecoute-fin par Rasta, son départ du salon, ou 30 minutes de silence.
 ### Commandes utiles du transcripteur
 
 ```bash
-# Transcrire sans publier : relire et corriger data/sessions/<id>/transcript.md à la main…
+# Transcrire sans publier : relire et corriger data/sessions/<id>/transcript.md (ou
+# recit.md, avec un modèle de langage) à la main…
 docker compose run --rm transcriber --dry-run
 # … puis le passage suivant publie le fichier tel quel, sans retranscrire
 docker compose run --rm transcriber
@@ -267,7 +279,8 @@ docker compose run --rm transcriber
 docker compose run --rm transcriber --session 2026-12-18_19-00-00_123456789 -v
 ```
 
-Pour forcer une nouvelle transcription, supprimer `transcript.md` dans le dossier de la session.
+Pour forcer une nouvelle transcription, supprimer `transcript.md` dans le dossier de la session ;
+pour un nouveau récit seulement, supprimer `recit.md`.
 Une session en échec (Discord indisponible, fichier corrompu…) reste en attente et est
 retentée au passage suivant ; rien n'est supprimé tant que la publication n'a pas réussi.
 
@@ -393,6 +406,135 @@ refaire une chronique en attente de publication, supprimer son `transcript.md`.
 
 L'horodatage mot par mot coûte environ 10 à 20 % de calcul en plus ; la détection de voix,
 quelques secondes pour toute une partie.
+
+## Récit par un modèle de langage local
+
+Avec un modèle de langage, la chronique publiée n'est plus la transcription mais un récit
+de la partie :
+
+- **En bref** : la partie en trois à cinq phrases ;
+- **les scènes**, chacune avec son titre et ses heures (« Le marché de Luskan (18:12 –
+  18:40) »), racontées au passé, avec quelques répliques marquantes en citation ;
+- **À retenir** : personnages rencontrés, lieux, objets, indices, pistes ouvertes ;
+- **Hors-jeu** : seulement l'organisation (prochaine partie, règle décidée) ; les
+  discussions personnelles sont laissées de côté.
+
+La transcription complète reste dans le dossier de la session, jamais publiée.
+
+**Tout reste à la maison.** Le modèle tourne sur une machine du réseau local : le Scribe
+vérifie l'adresse avant chaque récit et refuse toute machine sur internet, même configurée
+exprès. C'est ce que promet `/ecoute-aide`.
+
+**Garde-fous.** La partie est découpée en passages, chacun avec la fin du précédent pour
+garder le fil ; une scène qui continue garde son titre. Les répliques citées doivent se
+retrouver mot pour mot dans la transcription, sinon elles sont écartées. Les noms propres
+que le modèle n'a lus nulle part (ni transcription, ni contexte, ni glossaire) sont
+signalés en fin de récit. Si le modèle ne répond pas, **rien n'est publié** : la session
+attend la nuit suivante (le récit se refait sans relancer Whisper).
+
+### Installer un serveur de modèles
+
+Le Scribe parle le format de requête commun à trois serveurs ; l'adresse finit par `/v1` :
+
+| Serveur | Adresse habituelle | Remarque |
+|---|---|---|
+| [LM Studio](https://lmstudio.ai/) | `http://<machine>:1234/v1` | application de bureau, onglet serveur ; activer l'accès depuis le réseau local |
+| [Ollama](https://ollama.com/) | `http://<machine>:11434/v1` | `OLLAMA_HOST=0.0.0.0` pour l'ouvrir au réseau local |
+| llama.cpp (`llama-server`) | `http://<machine>:8080/v1` | le plus léger, en ligne de commande |
+
+Un ordinateur avec une carte graphique fait le récit d'une partie de 3 heures en quelques
+minutes. Sans carte graphique, un mini PC récent met plutôt de l'ordre d'une heure avec un
+modèle de 8 milliards de paramètres (à mesurer). Sur la Raspberry Pi 5, seuls de petits
+modèles tiennent, lentement, et le récit s'en ressent : mieux vaut une autre machine.
+Côté modèle, un modèle de 7 à 14 milliards de paramètres à l'aise en français, en version
+quantifiée sur 4 bits (par exemple de la famille Qwen, Gemma ou Mistral), est un bon point
+de départ. `scribe-relecture` permet de les comparer (voir plus bas).
+
+Serveur lancé sur la machine du Scribe elle-même : le conteneur la joint par
+`http://host.docker.internal:<port>/v1` (déjà prévu dans `docker-compose.yml`).
+
+**La fenêtre de contexte compte.** C'est la quantité de texte que le modèle lit d'un coup.
+Ollama la règle par défaut à 4 096 jetons ; le Scribe découpe donc la partie en passages
+de quelques minutes. Avec une fenêtre plus grande, les passages sont plus longs et le récit
+plus suivi : régler le serveur (Ollama : `OLLAMA_CONTEXT_LENGTH=8192` ; LM Studio :
+« Context Length » au chargement du modèle ; llama.cpp : `-c 8192`), puis indiquer la même
+valeur dans `SCRIBE_NARRATION_CONTEXT_TOKENS`. Jamais plus que le réglage du serveur : il
+couperait le texte sans prévenir.
+
+### Configurer
+
+Dans le `.env` :
+
+```bash
+SCRIBE_NARRATION_URL=http://192.168.1.20:1234/v1   # vide : pas de récit, transcription publiée
+SCRIBE_NARRATION_MODEL=qwen3:8b                    # le nom du modèle tel que le serveur le connaît
+SCRIBE_NARRATION_CONTEXT_TOKENS=4096               # la fenêtre réglée sur le serveur
+# SCRIBE_NARRATION_TIMEOUT_SECONDS=900             # attente maximale par demande
+# SCRIBE_NARRATION_API_KEY=                        # seulement si le serveur en demande une
+```
+
+Puis, dans `data/campagne.md`, le contexte de la campagne, librement, en quelques lignes :
+qui est le meneur, qui joue quel personnage, les noms importants, le ton voulu. Le modèle
+s'en sert pour écrire le nom des personnages plutôt que les pseudos, et pour comprendre
+que le meneur fait parler les personnages non joueurs. Au-delà de 4 000 caractères, seul
+le début est lu.
+
+```text
+Campagne : Les Brumes de Luskan (Royaumes oubliés)
+Meneur : Rasta, qui fait parler tous les personnages non joueurs.
+Ohko joue Tharaxus, demi-orque guerrier, impulsif.
+Bill joue Harmo, halfelin roublard.
+Ton : récit sobre, au passé.
+```
+
+Le glossaire (`data/glossaire.txt`) sert aussi : le modèle y trouve l'orthographe des noms.
+
+### Essayer et régler
+
+```bash
+# Refaire le récit d'une session, sans relancer Whisper ni rien publier
+scripts/relecture.sh 2026-12-21_17-07-38_1241702818893660221
+# Le même avec un autre modèle, pour comparer
+scripts/relecture.sh -e SCRIBE_NARRATION_MODEL=gemma3:12b 2026-12-21_17-07-38_1241702818893660221
+```
+
+Le récit part de la transcription brute de la session, ou à défaut de celle de son dernier
+essai : il ne faut que le temps du modèle. Il est écrit dans
+`data/essais/<session>_<modèle Whisper>.recit-<modèle>.md` ; les récits de plusieurs modèles
+se comparent côte à côte. `scripts/essai.sh` écrit lui aussi le récit, à côté de la
+chronique d'essai, quand un modèle est configuré.
+
+Pour relire le récit d'une vraie session avant publication : `--dry-run` (voir « Commandes
+utiles du transcripteur ») écrit `recit.md` dans le dossier de la session ; on peut le
+retoucher, et le passage suivant le publie tel quel.
+
+## Publication sur Discord
+
+Le salon de publication est celui du webhook (`SCRIBE_WEBHOOK_URL`) : pour en changer, on
+crée un webhook dans l'autre salon et on remplace l'adresse. La forme de la publication se
+règle avec `SCRIBE_PUBLISH_MODE` :
+
+| Valeur | Salon | Ce qui est publié |
+|---|---|---|
+| `auto` (par défaut) | n'importe lequel | le Scribe regarde le type du salon et choisit parmi les suivants |
+| `forum` | forum (ou média) | un post par partie, titré « Chronique du 21/12/2026 — COMPLOT » |
+| `fil` | texte (ou annonces) | un message dans le salon, puis un fil ouvert sous lui par le bot |
+| `fichier` | n'importe lequel | un seul message, avec le fichier joint |
+
+Le premier message porte le fichier joint et le début : l'en-tête et « En bref » pour un
+récit, un court résumé pour une transcription. Dans le post ou le fil, les messages
+suivants portent le récit, découpé à la frontière des scènes (2 000 caractères au plus par
+message, plusieurs scènes courtes par message), sans notification ni aperçu de lien.
+Une transcription, trop longue pour être publiée message par message, reste en pièce jointe.
+
+- Le mode `fil` a besoin du jeton du bot (`DISCORD_TOKEN`, déjà dans le `.env`) et de la
+  permission **Créer des fils publics**. Sans elle, le Scribe publie le premier message
+  avec le fichier joint et l'écrit dans le journal.
+- `auto` demande le type du salon à Discord avec le jeton du bot ; sans jeton, il essaie le
+  forum, puis se contente d'un seul message.
+- Une publication coupée en route (Discord indisponible) reprend au passage suivant là où
+  elle s'était arrêtée, sans doublon : l'avancement est noté dans `publication.json`.
+- Aucune mention n'est jamais déclenchée, même si un pseudo ou le texte en contient.
 
 ## Choix du modèle Whisper (Raspberry Pi 5)
 
@@ -570,6 +712,10 @@ donné par un geste clair :
 - la transcription brute (`transcription-brute.json`) et les chroniques d'essai ne sont
   jamais publiées ; celles qui contiennent la voix d'un joueur qui refuse ensuite d'être
   enregistré sont supprimées au passage de nuit suivant ;
+- avec le récit, la transcription (`transcript.md`) n'est plus publiée non plus : elle est
+  supprimée avec le récit local et les récits d'essai quand un joueur refuse ensuite ;
+- le modèle de langage tourne sur le réseau local : le Scribe refuse toute adresse sur
+  internet, le texte des parties ne quitte jamais la maison ;
 - **pour un joueur mineur, l'accord doit venir de ses parents** : le bouton ne suffit pas,
   le meneur le recueille à part avant la première partie ;
 - prévenir les joueurs avant la première partie reste une bonne pratique : le bouton
@@ -589,12 +735,15 @@ Toute modification se fait des deux côtés, en augmentant `schema_version`.
 data/                                      ou SCRIBE_DATA_PATH
 ├── glossaire.txt                          optionnel
 ├── accords.json                           choix des joueurs, écrit par l'enregistreur
-├── essais/                                chroniques d'essai (scribe-essai)
+├── campagne.md                            optionnel : contexte de campagne pour le récit
+├── essais/                                chroniques et récits d'essai (scribe-essai, scribe-relecture)
 ├── sessions/<AAAA-MM-JJ_HH-MM-SS>_<idSalon>/
 │   ├── audio/<idUtilisateur>/<débutEnMs>.ogg   une prise de parole (Opus dans Ogg)
 │   ├── session.json                            écrit à la fin par l'enregistreur
-│   ├── transcript.md                           la chronique, écrite par le transcripteur
+│   ├── transcript.md                           la transcription mise en page
 │   ├── transcription-brute.json                tout ce que Whisper a produit (jamais publiée)
+│   ├── recit.md                                le récit du modèle de langage (publié s'il existe)
+│   ├── publication.json                        avancement d'une publication en plusieurs messages
 │   └── .published                              chronique publiée
 └── enregistrements/<même nom>/                  sessions conservées (même contenu, sans .published)
 ```
@@ -707,19 +856,22 @@ transcriber/src/scribe_transcriber/   Python : la nuit
 ├── audio/                         lecture, volume, regroupement en lots
 ├── transcription/                 Whisper, texte d'amorce, nettoyage du texte
 ├── chronicle/                     ordre de la conversation, Markdown, publication
+├── narration/                     récit par un modèle de langage local
 ├── bench/                         mesures pour choisir un modèle
 └── commands/                      une commande par fichier (scribe-archive, scribe-essai…)
 
 scripts/                           sur la Pi, à la main ou par cron
 ├── passage-de-nuit.sh             transcrire et publier les sessions en attente
 ├── essai.sh                       retranscrire une session sans rien publier
+├── relecture.sh                   refaire le récit d'une session, sans Whisper ni publication
 └── commun.sh                      verrou, conteneurs mis en pause, journal
 ```
 
 Les règles qui guident ce découpage :
 
 - **Les dépendances vont dans un seul sens**, des commandes vers le cœur :
-  `commands → pipeline → storage, audio, transcription, chronicle → models, text, config`.
+  `commands → pipeline → storage, audio, transcription, chronicle, narration → models, text,
+  config`.
   Un module du bas ne connaît pas ceux du haut : `storage` ignore tout de Whisper,
   `recording/` ne sait pas qu'il existe des boutons. Chaque morceau se teste seul.
 - **Une commande est une fine couche** : elle lit les arguments ou l'interaction Discord,
@@ -738,8 +890,9 @@ Les règles qui guident ce découpage :
 
 ## Prochaines étapes
 
-- [ ] Mise au propre par un modèle de langage (séparer le jeu du hors-jeu, style narratif)
-- [ ] Publication en plusieurs messages dans un fil, en plus du fichier joint
+- [x] Mise au propre par un modèle de langage local (séparer le jeu du hors-jeu, style narratif)
+- [x] Publication en plusieurs messages dans un fil, en plus du fichier joint
+- [ ] Continuité d'une partie à l'autre : donner au modèle le résumé de la partie précédente
 - [x] Réduction des répétitions en boucle que Whisper produit parfois (signalée par une note)
 
 ## Licence

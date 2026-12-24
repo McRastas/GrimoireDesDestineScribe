@@ -101,6 +101,7 @@ async function startScene({ keepAudio = false } = {}) {
       segmentSilenceMs: 1000,
       ownerGraceMs: 60_000,
       keepAllAudio: false,
+      narrationEnabled: false,
       token: '',
       guildId: null,
       allowedRoleId: null,
