@@ -15,9 +15,11 @@ from typing import Any
 from ..models import AudioSegment, SessionInfo
 from .layout import (
     AUDIO_DIRNAME,
+    PUBLICATION_FILE,
     PUBLISHED_MARKER,
     RAW_TRANSCRIPT_FILE,
     SESSION_FILE,
+    STORY_FILE,
     TRANSCRIPT_FILE,
     sessions_root,
 )
@@ -129,6 +131,16 @@ def write_transcript(session: SessionInfo, markdown: str) -> Path:
 
 def raw_transcript_path(session: SessionInfo) -> Path:
     return session.directory / RAW_TRANSCRIPT_FILE
+
+
+def story_path(session: SessionInfo) -> Path:
+    """Le récit (narration/), publié à la place de la transcription quand il est activé."""
+    return session.directory / STORY_FILE
+
+
+def publication_path(session: SessionInfo) -> Path:
+    """Avancement de la publication : une publication coupée reprend où elle s'était arrêtée."""
+    return session.directory / PUBLICATION_FILE
 
 
 def write_raw_transcript(session: SessionInfo, content: dict[str, Any]) -> Path:

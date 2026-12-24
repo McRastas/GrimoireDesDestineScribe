@@ -20,12 +20,21 @@ from .layout import (
     CONSENT_FILE,
     PUBLISHED_MARKER,
     RAW_TRANSCRIPT_FILE,
+    STORY_FILE,
+    TRANSCRIPT_FILE,
     archives_root,
     audio_user_dirs,
     sessions_root,
     trials_root,
 )
-from .sessions import load_session, raw_transcript_path, transcript_path, update_session_file
+from .sessions import (
+    load_session,
+    publication_path,
+    raw_transcript_path,
+    story_path,
+    transcript_path,
+    update_session_file,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -87,8 +96,9 @@ def apply_latest_choices(session: SessionInfo, consents: Consents) -> SessionInf
     """Met une session pas encore publiée en accord avec les derniers choix des joueurs.
 
     - Un joueur qui s'est rétracté depuis la partie est retiré : son audio est supprimé,
-      il compte parmi les non-enregistrés, et une transcription déjà écrite (qui contient
-      sa voix) est supprimée, pour être refaite sans lui.
+      il compte parmi les non-enregistrés, et la transcription et le récit déjà écrits
+      (qui contiennent sa voix) sont supprimés, pour être refaits sans lui. Une
+      publication commencée repart de zéro : les messages déjà publiés restent.
     - Un joueur qui ne veut plus qu'on garde son audio est retiré de ``keep_audio_users``.
 
     ``session.json`` est réécrit : ces changements tiennent, même si le joueur change encore
@@ -106,9 +116,14 @@ def apply_latest_choices(session: SessionInfo, consents: Consents) -> SessionInf
         if user in audio_dirs:
             shutil.rmtree(audio_dirs[user])
     if withdrawn:
-        # La chronique et la transcription brute contiennent sa voix : refaites sans lui
-        transcript_path(session).unlink(missing_ok=True)
-        raw_transcript_path(session).unlink(missing_ok=True)
+        # Tout ce qui contient sa voix est refait sans lui
+        for derived in (
+            transcript_path(session),
+            raw_transcript_path(session),
+            story_path(session),
+            publication_path(session),
+        ):
+            derived.unlink(missing_ok=True)
     if withdrawn:
         # Le nombre seulement : même dans les journaux, on ne dit pas qui a refusé
         logger.info(
@@ -132,10 +147,10 @@ def apply_latest_choices(session: SessionInfo, consents: Consents) -> SessionInf
 def purge_refused_audio(data_dir: Path, consents: Consents) -> list[Path]:
     """Supprime ce qui reste de la voix des joueurs qui refusent désormais d'être
     enregistrés : leur audio dans les enregistrements conservés et les sessions publiées
-    dont l'audio est resté en place, et les transcriptions brutes et chroniques d'essai
-    qui contiennent leurs paroles (jamais publiées, elles se refont à partir de l'audio des
-    autres). Les sessions en attente sont traitées à part, par ``apply_latest_choices`` ;
-    les chroniques publiées ne changent pas.
+    dont l'audio est resté en place, et les transcriptions (brute et mise en page), récits
+    et chroniques d'essai qui contiennent leurs paroles (la transcription n'est plus
+    publiée quand le récit l'est). Les sessions en attente sont traitées à part, par
+    ``apply_latest_choices`` ; ce qui est déjà publié sur Discord ne change pas.
 
     Renvoie les dossiers et fichiers supprimés.
     """
@@ -155,13 +170,18 @@ def purge_refused_audio(data_dir: Path, consents: Consents) -> list[Path]:
                 removed.append(user_dir)
         raw = directory / RAW_TRANSCRIPT_FILE
         if _mentions(raw, consents.refused):
-            raw.unlink()
-            removed.append(raw)
+            # Avec elle, ce qui en est tiré : transcription, récit, et récits d'essai
+            trials = trials_root(data_dir).glob(f"{directory.name}_*.recit-*.md")
+            for path in (raw, directory / TRANSCRIPT_FILE, directory / STORY_FILE, *trials):
+                if path.exists():
+                    path.unlink()
+                    removed.append(path)
     for raw in sorted(trials_root(data_dir).glob("*.brut.json")):
         if _mentions(raw, consents.refused):
-            # La chronique d'essai qui va avec : même nom, sans « .brut.json »
-            chronicle = raw.with_name(raw.name.removesuffix(".brut.json") + ".md")
-            for path in (raw, chronicle):
+            # La chronique et les récits d'essai qui vont avec : même début de nom
+            base = raw.name.removesuffix(".brut.json")
+            related = [raw.with_name(f"{base}.md"), *raw.parent.glob(f"{base}.recit-*.md")]
+            for path in (raw, *related):
                 if path.exists():
                     path.unlink()
                     removed.append(path)

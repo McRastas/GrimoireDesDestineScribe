@@ -16,7 +16,7 @@ from .cleanup import (
     split_glued,
 )
 from .prompt import PROMPT_MAX_TOKENS, GlossaryReport, build_initial_prompt
-from .runner import Transcription, TranscriptionFailedError, transcribe_segments
+from .runner import Transcription, TranscriptionFailedError, clean_raw_pieces, transcribe_segments
 from .whisper import ModelLoadError, Transcriber, WhisperTranscriber, short_name
 
 __all__ = [
@@ -28,6 +28,7 @@ __all__ = [
     "TranscriptionFailedError",
     "WhisperTranscriber",
     "build_initial_prompt",
+    "clean_raw_pieces",
     "collapse_repeated_words",
     "collapse_text_loops",
     "is_hallucination",

@@ -28,5 +28,9 @@ services:
       # Cache des modèles Whisper (environ 1,5 Go pour medium, téléchargé une seule fois).
       # Un dossier plutôt qu'un volume Docker : il reste sur le même disque que le projet.
       - ${SCRIBE_MODELS_PATH:-./models}:/models
+    # Pour joindre un serveur de modèles de langage (Ollama, LM Studio…) lancé sur la
+    # machine elle-même : SCRIBE_NARRATION_URL=http://host.docker.internal:11434/v1
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     # Le profil « batch » évite qu'un « docker compose up » le démarre
     profiles: ["batch"]

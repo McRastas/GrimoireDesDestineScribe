@@ -12,8 +12,9 @@ sans texte. Utilisé par le passage de nuit et par le banc d'essai.
 """
 
 import logging
+import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from ..audio import ActivityDetector, AudioLoader, Batch, Placement, build_batches, load_audio
@@ -67,6 +68,9 @@ class Transcription:
     glued_words: int = 0
     """Espaces rétablis entre deux mots que Whisper avait collés (« dansDans »)."""
 
+    durations: dict[AudioSegment, float] = field(default_factory=dict)
+    """Durée de chaque prise de parole, en secondes (notée dans la transcription brute)."""
+
 
 def _format_elapsed(seconds: float) -> str:
     minutes, secs = divmod(int(seconds), 60)
@@ -99,6 +103,7 @@ def transcribe_segments(
     for batch in build_batches(segments, audio_loader):
         batches += 1
         placed.update(placement.segment for placement in batch.placements)
+        result.durations.update((p.segment, p.duration) for p in batch.placements)
         logger.debug(
             "Lot de %s : %d prises de parole, %.0f s d'audio",
             batch.speaker_id,
@@ -147,6 +152,25 @@ def transcribe_segments(
     # Fichiers que build_batches n'a pas pu lire : jamais placés dans un lot
     result.unreadable += [segment for segment in segments if segment not in placed]
     result.pieces = list(by_segment.items())
+    return result
+
+
+def clean_raw_pieces(
+    raw: Mapping[AudioSegment, Sequence[TimedText]],
+    durations: Mapping[AudioSegment, float],
+) -> Transcription:
+    """Refait, à partir de la transcription brute, ce que la transcription en avait tiré :
+    temps ramenés dans chaque prise de parole, inventions signalées, boucles réduites, mots
+    collés séparés. Sert à refaire le récit sans relancer Whisper (chronicle/rebuild.py).
+
+    Sans durée connue (transcriptions brutes plus anciennes), seuls les temps négatifs
+    sont ramenés au début de la prise de parole.
+    """
+    result = Transcription()
+    for segment, parts in raw.items():
+        placement = Placement(segment, 0.0, durations.get(segment, math.inf))
+        kept = [_clean(_inside(part, placement), result) for part in parts]
+        result.pieces.append((segment, kept))
     return result
 
 

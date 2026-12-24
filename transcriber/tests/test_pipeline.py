@@ -7,11 +7,23 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from fakes import FakePublisher, FakeTranscriber, fake_loader
+from fakes import (
+    FakeActivityDetector,
+    FakeLanguageModel,
+    FakePublisher,
+    FakeTranscriber,
+    fake_loader,
+)
 from scribe_transcriber.chronicle import PublishError
-from scribe_transcriber.config import Settings
+from scribe_transcriber.config import NarrationSettings, Settings
 from scribe_transcriber.models import TimedText
-from scribe_transcriber.pipeline import process_pending, process_session
+from scribe_transcriber.narration import NarrationError
+from scribe_transcriber.pipeline import (
+    interventions_from_raw,
+    process_pending,
+    process_session,
+    render_chronicle,
+)
 from scribe_transcriber.storage import list_segments, load_session
 from scribe_transcriber.transcription import (
     ModelLoadError,
@@ -304,3 +316,121 @@ def test_final_progress_is_not_logged_twice(
         r.getMessage() for r in caplog.records if "prises de parole transcrites" in r.message
     ]
     assert progress == ["… 2 / 2 prises de parole transcrites (45 s écoulées)"]
+
+
+def with_narration(settings: Settings) -> Settings:
+    narration = NarrationSettings(url="http://127.0.0.1:1234/v1", model="faux-modele")
+    return replace(settings, narration=narration)
+
+
+class SilentModel:
+    """Modèle éteint : le serveur ne répond pas."""
+
+    name = "eteint"
+
+    def complete(self, system: str, prompt: str, *, max_tokens: int) -> str:
+        raise NarrationError("Le serveur du modèle ne répond pas")
+
+
+def test_replies_rebuilt_from_the_raw_transcript_match_the_chronicle(
+    settings: Settings, make_session: Callable[..., Path]
+) -> None:
+    session = load_session(make_session())
+    chronicle = render_chronicle(
+        session, settings, FakeTranscriber(), fake_loader, FakeActivityDetector()
+    )
+
+    rebuilt = interventions_from_raw(session, chronicle.raw, merge_gap=settings.merge_gap)
+
+    def key(u):
+        return (u.speaker_id, u.start, u.end, u.text, u.unrecognized, u.invented)
+
+    assert [key(u) for u in rebuilt] == [key(u) for u in chronicle.interventions]
+    # Un joueur à laisser de côté (refus) disparaît
+    without = interventions_from_raw(
+        session, chronicle.raw, merge_gap=settings.merge_gap, exclude=frozenset({"222"})
+    )
+    assert {u.speaker_id for u in without} == {"111"}
+
+
+def test_story_is_published_instead_of_the_transcript(
+    settings: Settings, make_session: Callable[..., Path]
+) -> None:
+    directory = make_session()
+    publisher = FakePublisher()
+
+    result = process_session(
+        directory,
+        settings=with_narration(settings),
+        transcriber=FakeTranscriber(),
+        publisher=publisher,
+        audio_loader=fake_loader,
+        language_model=FakeLanguageModel(),
+    )
+
+    assert result.published
+    assert result.story == directory / "recit.md"
+    [message] = publisher.published
+    story = (directory / "recit.md").read_text(encoding="utf-8")
+    assert message["content"] == story  # le récit en pièce jointe, seul
+    assert message["filename"] == "chronique-2026-12-18-20h00.md"
+    assert message["title"] == "Chronique du 18/12/2026 — Taverne"
+    assert "## En bref" in str(message["summary"])
+    assert message["followups"]  # le récit découpé pour le fil
+    assert "Vous entrez dans la taverne" in story
+    assert (directory / "transcript.md").exists()  # gardée, jamais publiée
+
+
+def test_session_waits_when_the_model_does_not_answer(
+    settings: Settings, make_session: Callable[..., Path], caplog: pytest.LogCaptureFixture
+) -> None:
+    directory = make_session()
+    publisher = FakePublisher()
+    narrated = with_narration(settings)
+
+    result = process_session(
+        directory,
+        settings=narrated,
+        transcriber=FakeTranscriber(),
+        publisher=publisher,
+        audio_loader=fake_loader,
+        language_model=SilentModel(),
+    )
+
+    assert not result.published
+    assert publisher.published == []  # surtout pas la transcription à la place du récit
+    assert not (directory / ".published").exists()
+    assert "nouvel essai au prochain passage" in caplog.text
+
+    # La nuit suivante, le modèle répond : le récit est écrit sans retranscrire
+    transcriber = FakeTranscriber()
+    process_session(
+        directory,
+        settings=narrated,
+        transcriber=transcriber,
+        publisher=publisher,
+        audio_loader=fake_loader,
+        language_model=FakeLanguageModel(),
+    )
+    assert transcriber.calls == 0
+    assert len(publisher.published) == 1
+
+
+def test_story_edited_by_hand_is_published_as_is(
+    settings: Settings, make_session: Callable[..., Path]
+) -> None:
+    directory = make_session()
+    edited = "# Mon récit\n\n## En bref\n\nRetouché.\n"
+    (directory / "recit.md").write_text(edited, encoding="utf-8")
+    publisher = FakePublisher()
+
+    process_session(
+        directory,
+        settings=with_narration(settings),
+        transcriber=FakeTranscriber(),
+        publisher=publisher,
+        audio_loader=fake_loader,
+        language_model=SilentModel(),  # pas sollicité
+    )
+
+    assert publisher.published[0]["content"] == edited

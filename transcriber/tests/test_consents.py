@@ -91,6 +91,8 @@ def test_player_who_withdrew_is_removed_from_waiting_session(
     edit_session(directory, not_recorded=1, keep_audio_users=["111", "222"])
     (directory / "transcript.md").write_text("Euh, je lance un sort. (Lyra)", encoding="utf-8")
     (directory / "transcription-brute.json").write_text("{}", encoding="utf-8")
+    (directory / "recit.md").write_text("Lyra lança un sort.", encoding="utf-8")
+    (directory / "publication.json").write_text('{"sent": 1}', encoding="utf-8")
 
     session = apply_latest_choices(load_session(directory), Consents(refused=frozenset({"222"})))
 
@@ -99,9 +101,9 @@ def test_player_who_withdrew_is_removed_from_waiting_session(
     assert session.keep_audio_users == {"111"}
     assert not (directory / "audio" / "222").exists()
     assert (directory / "audio" / "111").exists()
-    # La chronique et la transcription brute contenaient sa voix : refaites sans lui
-    assert not (directory / "transcript.md").exists()
-    assert not (directory / "transcription-brute.json").exists()
+    # Tout ce qui contenait sa voix est refait sans lui, publication comprise
+    for derived in ("transcript.md", "transcription-brute.json", "recit.md", "publication.json"):
+        assert not (directory / derived).exists()
     # Écrit dans session.json : le retrait tient au prochain passage
     assert load_session(directory) == session
 
@@ -290,3 +292,28 @@ def test_raw_transcripts_and_trials_with_a_refusing_player_are_deleted(
     assert not (trials / "avec-lyra.md").exists()
     assert (trials / "sans-lyra.brut.json").exists()  # Lyra n'y parle pas
     assert (trials / "sans-lyra.md").exists()
+
+
+def test_private_transcripts_and_stories_of_a_refusing_player_are_deleted(
+    settings: Settings, make_session: Callable[..., Path]
+) -> None:
+    # Avec le récit, la transcription n'est plus publiée : elle disparaît avec la voix
+    published = make_session()
+    (published / ".published").write_text("2026-12-19", encoding="utf-8")
+    (published / "transcription-brute.json").write_text(raw_with("111", "222"), encoding="utf-8")
+    (published / "transcript.md").write_text("transcription", encoding="utf-8")
+    (published / "recit.md").write_text("récit", encoding="utf-8")
+    trials = settings.data_dir / "essais"
+    trials.mkdir()
+    relecture = trials / f"{published.name}_large-v3-turbo.recit-qwen3-8b.md"
+    relecture.write_text("récit d'essai", encoding="utf-8")
+    (trials / "essai.brut.json").write_text(raw_with("222"), encoding="utf-8")
+    (trials / "essai.md").write_text("chronique d'essai", encoding="utf-8")
+    (trials / "essai.recit-ministral-8b.md").write_text("récit d'essai", encoding="utf-8")
+
+    purge_refused_audio(settings.data_dir, Consents(refused=frozenset({"222"})))
+
+    for name in ("transcription-brute.json", "transcript.md", "recit.md"):
+        assert not (published / name).exists()
+    assert not relecture.exists()
+    assert not any(trials.iterdir())

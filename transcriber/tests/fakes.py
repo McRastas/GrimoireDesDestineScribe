@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from scribe_transcriber.audio import SAMPLE_RATE
+from scribe_transcriber.chronicle import Publication
 from scribe_transcriber.models import TimedText, Word
 
 VOICES = {"111": 0.5, "222": 0.25, "333": 0.75}
@@ -79,9 +80,50 @@ class FakeActivityDetector:
 
 
 class FakePublisher:
-    def __init__(self) -> None:
-        self.published: list[dict[str, str]] = []
+    """Garde ce qui aurait été publié : premier message (summary), fichier joint
+    (content, filename), messages du fil (followups) et titre du fil (title)."""
 
-    def publish(self, *, summary: str, file_path: Path, filename: str) -> None:
-        content = file_path.read_text(encoding="utf-8")
-        self.published.append({"summary": summary, "content": content, "filename": filename})
+    def __init__(self) -> None:
+        self.published: list[dict[str, object]] = []
+
+    def publish(self, publication: Publication, *, progress: Path | None = None) -> None:
+        self.published.append(
+            {
+                "summary": publication.first,
+                "content": publication.attachment.read_text(encoding="utf-8"),
+                "filename": publication.filename,
+                "followups": publication.followups,
+                "title": publication.title,
+            }
+        )
+
+
+class FakeLanguageModel:
+    """Faux modèle de langage : répond à chaque demande de passage par un récit qui reprend
+    la première réplique du passage, et à chaque demande de résumé par une phrase fixe.
+    ``answers`` : réponses imposées, dans l'ordre, avant les réponses automatiques."""
+
+    name = "faux-modele"
+
+    def __init__(self, answers: list[str] | None = None, *, distinct_titles: bool = False) -> None:
+        self.answers = list(answers or [])
+        self.prompts: list[str] = []
+        # Par défaut, le même titre à chaque passage : la scène continue (et fusionne)
+        self.distinct_titles = distinct_titles
+
+    def complete(self, system: str, prompt: str, *, max_tokens: int) -> str:
+        self.prompts.append(prompt)
+        if self.answers:
+            return self.answers.pop(0)
+        if prompt.startswith("Voici, dans l'ordre"):
+            return "Les aventuriers sont entrés dans la taverne."
+        first = next(line for line in prompt.splitlines() if line.startswith("["))
+        spoken = first.split(" : ", 1)[1]
+        title = f"À la taverne {first[1:6]}" if self.distinct_titles else "À la taverne"
+        return (
+            f"TITRE : {title}\n"
+            f"RÉCIT :\nLe meneur annonça : {spoken}\n"
+            f"RÉPLIQUES :\n- « {spoken.rstrip('.')} » — Le meneur\n"
+            "À RETENIR :\n- La taverne du Poney\n"
+            "HORS-JEU :\n(rien)"
+        )

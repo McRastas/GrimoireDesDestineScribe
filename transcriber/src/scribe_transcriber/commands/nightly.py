@@ -12,6 +12,7 @@ from collections.abc import Sequence
 
 from ..chronicle import Publisher, WebhookPublisher
 from ..config import ConfigError, Settings
+from ..narration import LanguageModel, LocalModel
 from ..pipeline import process_pending, process_session
 from ..storage import ConsentFormatError, load_consents, sessions_root
 from ..transcription import WhisperTranscriber
@@ -29,7 +30,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="écrire transcript.md sans publier (le passage suivant le publiera)",
+        help="écrire transcript.md (et recit.md) sans publier (le passage suivant publiera)",
     )
     parser.add_argument(
         "-v",
@@ -82,19 +83,35 @@ def run(args: argparse.Namespace) -> int:
         if settings.webhook_url is None:
             logger.error("SCRIBE_WEBHOOK_URL est vide : renseigne-la, ou utilise --dry-run.")
             return 2
-        publisher = WebhookPublisher(settings.webhook_url)
+        publisher = WebhookPublisher(
+            settings.webhook_url, mode=settings.publish_mode, bot_token=settings.discord_token
+        )
 
     transcriber = WhisperTranscriber.from_settings(settings)
+    language_model: LanguageModel | None = None
+    if settings.narration is not None:
+        language_model = LocalModel(settings.narration)
+        logger.info(
+            "Récit par le modèle local %s (%s)", settings.narration.model, settings.narration.url
+        )
 
     if args.session:
         directory = sessions_root(settings.data_dir) / args.session
         if not directory.is_dir():
             logger.error("Session introuvable : %s", directory)
             return 2
-        process_session(directory, settings=settings, transcriber=transcriber, publisher=publisher)
+        process_session(
+            directory,
+            settings=settings,
+            transcriber=transcriber,
+            publisher=publisher,
+            language_model=language_model,
+        )
         return 0
 
-    failures = process_pending(settings, transcriber=transcriber, publisher=publisher)
+    failures = process_pending(
+        settings, transcriber=transcriber, publisher=publisher, language_model=language_model
+    )
     return 1 if failures else 0
 
 

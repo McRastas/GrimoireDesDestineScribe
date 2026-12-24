@@ -280,4 +280,11 @@ def render_summary(session: SessionInfo, tz: ZoneInfo) -> str:
 
 
 def transcript_filename(session: SessionInfo, tz: ZoneInfo) -> str:
+    """Nom du fichier joint à la publication (le récit, ou la transcription sans récit)."""
     return f"chronique-{session.started_at.astimezone(tz):%Y-%m-%d-%Hh%M}.md"
+
+
+def thread_title(session: SessionInfo, tz: ZoneInfo) -> str:
+    """Nom du fil ou du post de forum : « Chronique du 21/12/2026 — COMPLOT »."""
+    started = session.started_at.astimezone(tz)
+    return f"Chronique du {started:%d/%m/%Y} — {session.channel_name}"[:100]

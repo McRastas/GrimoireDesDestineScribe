@@ -12,7 +12,7 @@ un mot qu'il plaçait dans le silence ajouté entre deux enregistrements garde c
 même hors de son enregistrement (la chronique l'y ramène, et signale l'heure incertaine).
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -33,8 +33,10 @@ def raw_transcript(
     *,
     model: str,
     language: str,
+    durations: Mapping[AudioSegment, float] | None = None,
 ) -> dict[str, Any]:
-    """Contenu du fichier, prêt à être écrit en JSON."""
+    """Contenu du fichier, prêt à être écrit en JSON. ``durations`` : durée de chaque
+    prise de parole, en secondes (facultative : absente des fichiers plus anciens)."""
 
     def at(segment: AudioSegment, seconds: float) -> str:
         moment: datetime = segment.started_at + timedelta(seconds=seconds)
@@ -54,6 +56,9 @@ def raw_transcript(
                 "speaker": session.speaker_name(segment.speaker_id),
                 "file": file,
                 "start": at(segment, 0),
+                "duration": None
+                if durations is None or segment not in durations
+                else round(durations[segment], 3),
                 "readable": segment not in lost,
                 # null : voix non détectée (détection désactivée ou en échec)
                 "speech": None

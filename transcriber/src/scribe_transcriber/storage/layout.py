@@ -10,12 +10,15 @@ données ») : toute modification se fait des deux côtés.
         sessions/<session_id>/
             audio/<user_id>/<début en millisecondes>.ogg
             session.json            écrit par l'enregistreur : la session est terminée
-            transcript.md           la chronique, écrite par le transcripteur
+            transcript.md           la transcription mise en page, écrite par le transcripteur
             transcription-brute.json
                                     tout ce que Whisper a produit, sans traitement
+            recit.md                le récit écrit par le modèle de langage local (publié
+                                    à la place de transcript.md quand le récit est activé)
+            publication.json        avancement d'une publication en plusieurs messages
             .published              la chronique a été publiée sur Discord
-        essais/<session_id>_<modèle>.md, …_<modèle>.brut.json
-            chroniques d'essai (commande scribe-essai) : jamais publiées
+        essais/<session_id>_<modèle>.md, …_<modèle>.brut.json, …_<modèle>.recit-<llm>.md
+            chroniques et récits d'essai (scribe-essai, scribe-relecture) : jamais publiés
         enregistrements/<session_id>/
             enregistrements conservés (même contenu, sans .published) : jamais traités,
             utilisables par le banc d'essai ; seul l'audio d'un joueur qui refuse ensuite
@@ -35,6 +38,8 @@ CONSENT_FILE = "accords.json"  # à la racine de data/
 SESSION_FILE = "session.json"  # sa présence signifie que la session est terminée
 TRANSCRIPT_FILE = "transcript.md"
 RAW_TRANSCRIPT_FILE = "transcription-brute.json"  # jamais publiée
+STORY_FILE = "recit.md"  # le récit du modèle de langage local
+PUBLICATION_FILE = "publication.json"  # avancement d'une publication en plusieurs messages
 PUBLISHED_MARKER = ".published"  # la chronique est publiée (contient la date)
 
 

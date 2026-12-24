@@ -8,12 +8,18 @@ appelle chaque paquet, dans l'ordre.
                        la voix ;
 3. ``transcription`` : faire tourner Whisper, lot par lot, mot par mot ;
 4. ``chronicle``     : remettre les mots dans l'ordre, découper en interventions, calculer
-                       les chevauchements, contrôler, mettre en page, publier ;
-5. ``storage``       : marquer la session publiée, conserver ou supprimer l'audio.
+                       les chevauchements, contrôler, mettre en page ;
+5. ``narration``     : si un modèle de langage local est configuré, écrire le récit, qui
+                       est publié à la place de la transcription ;
+6. ``chronicle``     : publier sur Discord, en un message ou dans un fil ;
+7. ``storage``       : marquer la session publiée, conserver ou supprimer l'audio.
 """
 
+import json
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +32,8 @@ from .audio import (
     load_audio,
 )
 from .chronicle import (
+    RAW_FORMAT,
+    Publication,
     Publisher,
     build_utterances,
     check_quality,
@@ -35,11 +43,14 @@ from .chronicle import (
     render_summary,
     segment_interventions,
     speech_by_speaker,
+    split_messages,
+    thread_title,
     transcript_filename,
     unrecognized_speech,
 )
 from .config import Settings
-from .models import SessionInfo
+from .models import AudioSegment, SessionInfo, TimedText, Utterance, Word
+from .narration import LanguageModel, LocalModel, NarrationError, render_story, write_story
 from .storage import (
     apply_latest_choices,
     archive_session,
@@ -50,14 +61,17 @@ from .storage import (
     load_consents,
     load_session,
     mark_published,
+    publication_path,
     purge_audio,
     purge_refused_audio,
     raw_transcript_path,
+    story_path,
     transcript_path,
     write_raw_transcript,
+    write_text_atomic,
     write_transcript,
 )
-from .transcription import Transcriber, short_name, transcribe_segments
+from .transcription import Transcriber, clean_raw_pieces, short_name, transcribe_segments
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +81,7 @@ class SessionResult:
     session_id: str
     transcript: Path
     published: bool
+    story: Path | None = None
 
 
 def _log_levels(session: SessionInfo, levels: dict[str, float]) -> None:
@@ -90,6 +105,9 @@ class Chronicle:
 
     raw: dict[str, Any]
     """La transcription brute (voir chronicle/raw.py), jamais publiée."""
+
+    interventions: list[Utterance]
+    """Les interventions de la chronique, dans l'ordre (point de départ du récit)."""
 
 
 def render_chronicle(
@@ -175,8 +193,92 @@ def render_chronicle(
         tz,
         model=model,
         language=settings.language,
+        durations=transcription.durations,
     )
-    return Chronicle(markdown, raw)
+    return Chronicle(markdown, raw, interventions)
+
+
+def interventions_from_raw(
+    session: SessionInfo,
+    content: Mapping[str, Any],
+    *,
+    merge_gap: timedelta,
+    exclude: frozenset[str] = frozenset(),
+) -> list[Utterance]:
+    """Les interventions d'une session, refaites depuis sa transcription brute, sans Whisper.
+
+    Les mêmes étapes que pendant la transcription (temps ramenés dans chaque prise de
+    parole, inventions signalées, découpage) donnent les mêmes interventions, en un
+    instant : de quoi refaire le récit la nuit suivante si le modèle n'a pas répondu, ou
+    le régler avec scribe-relecture. ``exclude`` : joueurs à laisser de côté (refus).
+    """
+    if content.get("format") != RAW_FORMAT:
+        raise ValueError("Ce fichier n'est pas une transcription brute du Scribe")
+    raw: dict[AudioSegment, list[TimedText]] = {}
+    durations: dict[AudioSegment, float] = {}
+    speech: dict[AudioSegment, list[tuple[float, float]]] = {}
+    for entry in content.get("segments", []):
+        speaker = str(entry.get("speaker_id", ""))
+        if not speaker or speaker in exclude:
+            continue
+        started = datetime.fromisoformat(entry["start"])
+        segment = AudioSegment(speaker, session.directory / str(entry.get("file", "")), started)
+        if entry.get("duration") is not None:
+            durations[segment] = float(entry["duration"])
+        raw[segment] = [_raw_piece(piece, started) for piece in entry.get("pieces", [])]
+        if entry.get("speech") is not None:
+            speech[segment] = [
+                (_offset(start, started), _offset(end, started)) for start, end in entry["speech"]
+            ]
+    transcription = clean_raw_pieces(raw, durations)
+    utterances = build_utterances(session, transcription.pieces)
+    unrecognized = unrecognized_speech(session, speech, transcription.pieces) if speech else []
+    return segment_interventions([*utterances, *unrecognized], max_pause=merge_gap)
+
+
+def _offset(moment: str, started: datetime) -> float:
+    return (datetime.fromisoformat(moment) - started).total_seconds()
+
+
+def _raw_piece(piece: Mapping[str, Any], started: datetime) -> TimedText:
+    words = tuple(
+        Word(
+            _offset(word["start"], started),
+            _offset(word["end"], started),
+            str(word.get("text", "")),
+            float(word.get("probability", 1.0)),
+        )
+        for word in piece.get("words", [])
+    )
+    return TimedText(
+        _offset(piece["start"], started), _offset(piece["end"], started), str(piece["text"]), words
+    )
+
+
+def narrate(
+    session: SessionInfo,
+    raw_content: Mapping[str, Any],
+    settings: Settings,
+    model: LanguageModel,
+    *,
+    exclude: frozenset[str] = frozenset(),
+) -> str:
+    """Le récit de la session, en Markdown, écrit par le modèle local à partir de sa
+    transcription brute. Lève NarrationError si le modèle ne peut pas l'écrire."""
+    if settings.narration is None:
+        raise NarrationError("Aucun modèle de langage configuré (SCRIBE_NARRATION_URL)")
+    interventions = interventions_from_raw(
+        session, raw_content, merge_gap=settings.merge_gap, exclude=exclude
+    )
+    story = write_story(
+        interventions,
+        settings=settings.narration,
+        glossary=settings.glossary,
+        participants=list(session.participants.values()),
+        tz=settings.timezone,
+        model=model,
+    )
+    return render_story(story, session, settings.timezone)
 
 
 def build_transcript(
@@ -203,12 +305,17 @@ def process_session(
     transcriber: Transcriber,
     publisher: Publisher | None,
     audio_loader: AudioLoader = load_audio,
+    language_model: LanguageModel | None = None,
 ) -> SessionResult:
-    """Traite une session. ``publisher=None`` : transcription seule (mode essai).
+    """Traite une session. ``publisher=None`` : transcription (et récit) sans publier.
 
     Si ``transcript.md`` existe déjà (essai précédent, ou publication échouée), il est
     réutilisé tel quel : on peut le relire et le corriger à la main avant publication,
     et on ne refait pas des heures de calcul. Supprimer le fichier force une nouvelle transcription.
+
+    Avec un modèle de langage configuré, c'est le récit (``recit.md``) qui est publié, seul.
+    Lui aussi est réutilisé s'il existe, et peut être retouché à la main. Si le modèle ne
+    répond pas, rien n'est publié : la session attend le passage suivant.
 
     Les derniers choix des joueurs s'appliquent avant de transcrire, puis une seconde fois
     juste avant de publier : la transcription dure des heures, et un joueur qui se rétracte
@@ -228,17 +335,65 @@ def process_session(
         if publisher is not None:
             mark_published(session)
         return SessionResult(session.session_id, transcript_path(session), published=False)
+
+    story = None
+    if settings.narration is not None:
+        story = _story_for(session, settings, language_model or LocalModel(settings.narration))
+        if story is None:
+            return SessionResult(session.session_id, transcript, published=False)
     if publisher is None:
-        return SessionResult(session.session_id, transcript, published=False)
+        return SessionResult(session.session_id, transcript, published=False, story=story)
 
     publisher.publish(
-        summary=render_summary(session, settings.timezone),
-        file_path=transcript,
-        filename=transcript_filename(session, settings.timezone),
+        _publication(session, settings, transcript, story), progress=publication_path(session)
     )
     mark_published(session)
     _dispose_audio(session, settings)
-    return SessionResult(session.session_id, transcript, published=True)
+    return SessionResult(session.session_id, transcript, published=True, story=story)
+
+
+def _story_for(session: SessionInfo, settings: Settings, model: LanguageModel) -> Path | None:
+    """Le récit de la session : celui déjà écrit, sinon un nouveau. ``None`` si le modèle
+    n'a pas pu l'écrire (la session attend le passage suivant)."""
+    path = story_path(session)
+    if path.exists():
+        logger.info("Session %s : récit existant réutilisé", session.session_id)
+        return path
+    raw_file = raw_transcript_path(session)
+    if not raw_file.exists():
+        logger.error(
+            "Session %s : pas de transcription brute, récit impossible. Supprimer "
+            "transcript.md pour tout retranscrire.",
+            session.session_id,
+        )
+        return None
+    try:
+        content = json.loads(raw_file.read_text(encoding="utf-8"))
+        markdown = narrate(session, content, settings, model)
+    except NarrationError as exc:
+        logger.error(
+            "Session %s : récit impossible, nouvel essai au prochain passage : %s",
+            session.session_id,
+            exc,
+        )
+        return None
+    write_text_atomic(path, markdown)
+    logger.info("Session %s : récit écrit dans %s", session.session_id, path)
+    return path
+
+
+def _publication(
+    session: SessionInfo, settings: Settings, transcript: Path, story: Path | None
+) -> Publication:
+    """Le récit, découpé en messages pour le fil ; sans récit, la transcription en pièce
+    jointe d'un message court (trop longue pour être publiée message par message)."""
+    tz = settings.timezone
+    title = thread_title(session, tz)
+    filename = transcript_filename(session, tz)
+    if story is None:
+        return Publication(title, render_summary(session, tz), transcript, filename)
+    first, *followups = split_messages(story.read_text(encoding="utf-8"))
+    return Publication(title, first, story, filename, tuple(followups))
 
 
 def _transcript_for(
@@ -294,6 +449,7 @@ def process_pending(
     transcriber: Transcriber,
     publisher: Publisher | None,
     audio_loader: AudioLoader = load_audio,
+    language_model: LanguageModel | None = None,
 ) -> int:
     """Traite toutes les sessions en attente. Renvoie le nombre d'échecs.
 
@@ -324,6 +480,7 @@ def process_pending(
                 transcriber=transcriber,
                 publisher=publisher,
                 audio_loader=audio_loader,
+                language_model=language_model,
             )
         except Exception:
             failures += 1

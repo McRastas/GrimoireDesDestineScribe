@@ -3,6 +3,8 @@
     scribe-essai --list        sessions qui ont encore leur audio
     scribe-essai <session>     écrit data/essais/<session>_<modèle>.md
                                et, à côté, la transcription brute (….brut.json)
+                               et, si un modèle de langage est configuré, le récit
+                               (….recit-<modèle de langage>.md)
 
 La session peut être conservée (``enregistrements/``) ou encore en attente (``sessions/``) :
 il suffit qu'elle ait son audio. La chronique d'essai est exactement celle qui serait
@@ -20,6 +22,7 @@ de quelqu'un qui a refusé d'être enregistré n'est jamais retranscrite, même 
 
 import argparse
 import logging
+import re
 import time
 from collections.abc import Sequence
 from datetime import timedelta
@@ -28,7 +31,8 @@ from pathlib import Path
 from ..audio import ActivityDetector, AudioLoader, load_audio
 from ..chronicle import format_duration
 from ..config import ConfigError, Settings
-from ..pipeline import render_chronicle
+from ..narration import LanguageModel, LocalModel, NarrationError
+from ..pipeline import narrate, render_chronicle
 from ..storage import (
     ARCHIVES_DIRNAME,
     PUBLISHED_MARKER,
@@ -68,14 +72,23 @@ def raw_trial_path(chronicle: Path) -> Path:
     return chronicle.with_name(chronicle.name.removesuffix(".md") + ".brut.json")
 
 
+def story_trial_path(chronicle: Path, model: str) -> Path:
+    """Le récit d'un essai, à côté de sa chronique : ``….recit-<modèle de langage>.md``.
+    Le nom du modèle y figure : les récits de plusieurs modèles se comparent côte à côte."""
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", model).strip("-") or "modele"
+    return chronicle.with_name(chronicle.name.removesuffix(".md") + f".recit-{safe}.md")
+
+
 def run_trial(
     directory: Path,
     settings: Settings,
     transcriber: Transcriber,
     audio_loader: AudioLoader = load_audio,
     activity_detector: ActivityDetector | None = None,
+    language_model: LanguageModel | None = None,
 ) -> Path | None:
-    """Retranscrit la session et écrit sa chronique d'essai.
+    """Retranscrit la session et écrit sa chronique d'essai, et son récit si un modèle de
+    langage est configuré (un récit impossible n'empêche pas l'essai : il est signalé).
 
     Renvoie le fichier écrit, ou ``None`` s'il ne reste personne à retranscrire (tous les
     joueurs se sont rétractés). Appliquer les refus est la seule modification que l'essai
@@ -93,6 +106,16 @@ def run_trial(
     output.parent.mkdir(parents=True, exist_ok=True)
     write_json_atomic(raw_output, chronicle.raw)
     write_text_atomic(output, chronicle.markdown)
+    if settings.narration is not None:
+        model = language_model or LocalModel(settings.narration)
+        try:
+            story = narrate(session, chronicle.raw, settings, model)
+        except NarrationError as exc:
+            logger.warning("Récit d'essai impossible : %s", exc)
+        else:
+            story_output = story_trial_path(output, model.name)
+            write_text_atomic(story_output, story)
+            logger.info("Récit d'essai écrit dans %s", story_output)
     return output
 
 
